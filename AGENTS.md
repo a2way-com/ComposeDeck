@@ -37,10 +37,11 @@ ComposeDeck is a GTK4/libadwaita app for managing Docker Compose projects on Pod
 ## Build
 
 - `build.sh` compiles every `src/blueprints/*.blp`, generates the GResource bundle, and builds every `src/Logic/*.vala` and `src/Views/*.vala` source. New files are discovered automatically; no build edits are needed.
-- The Flatpak manifest uses `buildsystem: simple` with `sh build.sh` and a `dir` source. Build with the GNOME 51 SDK (`org.gnome.Sdk//51`), as the Makefile and CI do.
-- `Makefile` targets: `flatpak-build`, `flatpak-run`, `bundle`, `flatpak-repo`, and `clean`.
+- `./proot.sh build` is the official build. It runs `build.sh` in a pinned Debian rootfs defined by `Containerfile` and cached outside the repository, so it works on x86_64 Linux without the Flatpak SDK or a container runtime. `proot.sh` also provides `setup`, `run`, `shell`, `smoke`, and `clean`; `.devcontainer.json` exposes the same `Containerfile` to Dev Container tools.
+- The Flatpak manifest uses `buildsystem: simple` with `sh build.sh` and a `dir` source. Build with the GNOME 51 SDK (`org.gnome.Sdk//51`); CI does this.
+- `Makefile` targets: `proot-build`, `flatpak-build`, `flatpak-install`, `flatpak-run`, `bundle`, `flatpak-repo`, and `clean`.
 - Keep generated artifacts (`*.ui`, `compose-deck.gresource.xml`, `compose-deck.c`, and binaries) under `build/` or the build script's temporary directory. Never put them in `src/` or the project root; `*.ui` is gitignored.
-- Do not add host-only build dependencies; the build tools come from the Flatpak SDK.
+- Keep the Flatpak manifest self-contained; do not add host-only build dependencies to it. The proot `Containerfile` is the runtime-less development environment.
 
 ## Code style
 

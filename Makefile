@@ -20,9 +20,12 @@ VALAC_FLAGS := --pkg gtk4 --pkg gio-2.0 --pkg gio-unix-2.0 --pkg libadwaita-1 --
 
 SDK_PATH := $(HOME)/.local/share/flatpak/runtime/org.gnome.Sdk/x86_64/51/3bb470fac9f1a83c6629c2cdd9472a444688372bbc362416e4a9b2e4386e9fad/files
 
-.PHONY: all clean run blueprint
+.PHONY: all clean run blueprint proot-build
 
-all: flatpak-build
+all: proot-build
+
+proot-build:
+	./proot.sh build
 
 blueprint: $(UI_FILES) $(STYLE_RESOURCE)
 
@@ -51,7 +54,7 @@ $(GRESOURCE_XML): $(UI_FILES) $(STYLE_RESOURCE)
 $(GRESOURCE_C): $(GRESOURCE_XML) $(UI_FILES) $(STYLE_RESOURCE)
 	glib-compile-resources --sourcedir=$(UI_DIR) --generate-source --target=$@ $(GRESOURCE_XML)
 
-# Native build (requires GTK dev headers; prefer flatpak-build normally)
+# Native build (requires GTK dev headers; proot-build is the official path)
 $(BINARY): $(VALA_SOURCES) $(GRESOURCE_C) $(UI_FILES) $(STYLE_RESOURCE) $(BLP_FILES)
 	@mkdir -p build/bin
 	$(VALAC) $(VALAC_FLAGS) \
@@ -62,7 +65,7 @@ $(BINARY): $(VALA_SOURCES) $(GRESOURCE_C) $(UI_FILES) $(STYLE_RESOURCE) $(BLP_FI
 run: $(BINARY)
 	./$(BINARY)
 
-.PHONY: flatpak-build flatpak-run bundle flatpak-repo
+.PHONY: flatpak-build flatpak-install flatpak-run bundle flatpak-repo
 
 flatpak-build: $(BLP_FILES)
 	@rm -rf build
@@ -74,12 +77,15 @@ flatpak-build: $(BLP_FILES)
 	flatpak build-finish build --command=composedeck $$args
 	@echo "Build complete: build/files/bin/composedeck"
 
-flatpak-run: flatpak-build
+flatpak-install: flatpak-build
 	@flatpak build-export repo build stable >/dev/null 2>&1
 	@flatpak remote-add --user --if-not-exists --no-gpg-verify localrepo file://$(CURDIR)/repo >/dev/null 2>&1 || true
 	@flatpak uninstall --user --assumeyes com.a2way.ComposeDeck//stable >/dev/null 2>&1 || true
 	@flatpak uninstall --user --assumeyes com.a2way.ComposeDeck//master >/dev/null 2>&1 || true
 	@flatpak install --user --assumeyes localrepo com.a2way.ComposeDeck//stable >/dev/null 2>&1
+	@echo "Installed com.a2way.ComposeDeck//stable for the current user"
+
+flatpak-run: flatpak-install
 	@flatpak run --user com.a2way.ComposeDeck//stable
 
 bundle: flatpak-build

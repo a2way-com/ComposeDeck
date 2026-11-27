@@ -1,0 +1,12 @@
+{
+  "name": "ComposeDeck",
+  "build": {
+    "dockerfile": "Containerfile",
+    "context": "."
+  },
+  "workspaceMount": "source=${localWorkspaceFolder},target=/work,type=bind",
+  "workspaceFolder": "/work",
+  "containerUser": "builder",
+  "remoteUser": "builder",
+  "init": true
+}

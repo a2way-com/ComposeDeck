@@ -85,13 +85,26 @@ through the app and its own settings file.
 
 ## Build
 
-The Flatpak build uses the GNOME 51 SDK:
+The official build runs on any x86_64 Linux host and does not need Flatpak, a container runtime, or GTK installed on the host. It uses a pinned Debian rootfs through proot:
 
 ```sh
-make flatpak-build
-make flatpak-run
-make bundle
+./proot.sh build
 ```
+
+The first build downloads the rootfs and installs the toolchain defined in `Containerfile`; later builds reuse the cached rootfs. The binary is written to `build/install/bin/composedeck`. `./proot.sh setup` updates the environment, `shell` opens a root shell for extra packages, `run` executes a command as the build user, `smoke` launches the app headlessly, and `clean` removes the cache. The environment lives in `~/.local/share/composedeck-dev`; set `COMPOSEDECK_PROOT_HOME` to move it. `setup` rebuilds when `Containerfile` changes; add packages you want to keep to the `Containerfile`, since shell-only changes are lost on rebuild.
+
+`Containerfile` is also a normal Containerfile, and `.devcontainer.json` exposes it to Dev Container tools on hosts that have a container runtime.
+
+The Flatpak build is used for packaging and installing the desktop app. It requires the GNOME 51 SDK:
+
+```sh
+make flatpak-build    # build only
+make flatpak-install  # build and install for the current user
+make flatpak-run      # build, install and launch
+make bundle           # build an installable .flatpak bundle
+```
+
+`make flatpak-install` replaces the current user's `com.a2way.ComposeDeck//stable` installation with the local build; a system-installed copy is separate.
 
 For a standard `flatpak-builder` build:
 

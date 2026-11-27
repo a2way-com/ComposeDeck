@@ -54,7 +54,6 @@ namespace Logic {
 
             ComposeDeck.state.selectedApp = null;
             discoverApps();
-            ComposeDeck.lastPoll = GLib.get_monotonic_time() / 1000 / 1000;
 
             Timeout.add_seconds(1, () => {
                 int64 now = GLib.get_monotonic_time() / 1000 / 1000;
@@ -79,17 +78,17 @@ namespace Logic {
 
         /*
          * Blocking discovery: scans ~/Apps/ and queries the container engine
-         * for every app. Runs off the GTK main thread when called from
-         * startApp/stopApp/restartApp; runs on the main thread when called
-         * from start() and the poll timer.
+         * for every app. Always runs off the GTK main thread. reachable is
+         * false when the engine could not be queried; failedPaths then names
+         * the apps whose last known state must be kept.
          */
-        private static void fetchApps (out List<ComposeApp> apps) {
+        private static bool fetchApps (out List<ComposeApp> apps, HashTable<string, bool> failedPaths) {
             apps = new List<ComposeApp> ();
             string appsDir = ComposeDeck.state.appsDir;
 
             // Probe the engine once; if it's unreachable every app looks empty.
-            ComposeDeck.state.engineReachable = ComposeService.ensureService();
-            ComposeDeck.state.lastUpdated = GLib.get_monotonic_time() / 1000 / 1000;
+            bool reachable = ComposeService.ensureService();
+            string? sock = reachable ? ComposeService.activeSocketPath() : null;
 
             try {
                 var handle = Dir.open(appsDir);
@@ -117,8 +116,10 @@ namespace Logic {
                         continue;
 
                     bool anyRunning = false;
+                    bool queryOk = false;
                     string projectName = ComposeDeck.composeProjectName (path);
-                    var services = ComposeService.listServices(path, projectName, out anyRunning);
+                    var services = ComposeService.listServicesOn (sock, projectName, out anyRunning, out queryOk);
+                    if (!queryOk) failedPaths.insert (path, true);
 
                     // Include services declared in the compose file but with
                     // no container yet, so they can be surfaced and created.
@@ -196,6 +197,7 @@ namespace Logic {
                 if (a.name > b.name) return 1;
                 return 0;
             });
+            return reachable;
         }
 
         /*
@@ -846,10 +848,31 @@ namespace Logic {
             return updated;
         }
 
-        public static void discoverApps () {
-            List<ComposeApp> apps;
-            fetchApps (out apps);
-            ComposeDeck.state.apps = (owned) apps;
+        /*
+         * Applies a completed discovery on the GTK main thread. Apps whose
+         * engine query failed keep their previous object, so a transient
+         * engine outage does not render every container as stopped.
+         */
+        private static void applyApps (List<ComposeApp> apps, HashTable<string, bool> failedPaths, bool reachable) {
+            var previous = new HashTable<string, ComposeApp> (str_hash, str_equal);
+            foreach (var app in ComposeDeck.state.apps) {
+                previous.insert (app.path, app);
+            }
+
+            var merged = new List<ComposeApp> ();
+            foreach (var app in apps) {
+                ComposeApp? old = previous.lookup (app.path);
+                if (old != null && failedPaths.contains (app.path)) {
+                    merged.append (old);
+                } else {
+                    merged.append (app);
+                }
+            }
+
+            ComposeDeck.state.apps = (owned) merged;
+            ComposeDeck.state.engineReachable = reachable;
+            ComposeDeck.state.lastUpdated = GLib.get_monotonic_time() / 1000 / 1000;
+
             string? selectedPath = (ComposeDeck.state.selectedApp != null) ? ComposeDeck.state.selectedApp.path : null;
             if (selectedPath != null) {
                 ComposeApp? found = null;
@@ -858,7 +881,55 @@ namespace Logic {
                 }
                 ComposeDeck.state.selectedApp = found;
             }
-            ComposeDeck.state.changed();
+        }
+
+        private static GLib.Mutex refreshMutex;
+        private static bool refreshInProgress = false;
+        private static bool refreshQueued = false;
+
+        /*
+         * Refreshes apps on a worker thread. Discovery queries the engine
+         * once per project, so keeping it off the GTK main thread is what
+         * prevents a slow or wedged engine from freezing the window. Calls
+         * made while a refresh is running collapse into one follow-up
+         * refresh instead of piling up.
+         */
+        public static void discoverApps () {
+            ComposeDeck.lastPoll = GLib.get_monotonic_time() / 1000 / 1000;
+            ComposeDeck.refreshMutex.lock ();
+            if (ComposeDeck.refreshInProgress) {
+                ComposeDeck.refreshQueued = true;
+                ComposeDeck.refreshMutex.unlock ();
+                return;
+            }
+            ComposeDeck.refreshInProgress = true;
+            ComposeDeck.refreshMutex.unlock ();
+
+            GLib.Thread.create<int> (() => {
+                var failedPaths = new HashTable<string, bool> (str_hash, str_equal);
+                List<ComposeApp> apps;
+                bool reachable = ComposeDeck.fetchApps (out apps, failedPaths);
+
+                bool scheduleAgain = false;
+                GLib.MainContext.default ().invoke (() => {
+                    ComposeDeck.applyApps ((owned) apps, failedPaths, reachable);
+                    ComposeDeck.state.changed ();
+
+                    ComposeDeck.refreshMutex.lock ();
+                    if (ComposeDeck.refreshQueued) {
+                        ComposeDeck.refreshQueued = false;
+                        scheduleAgain = true;
+                    }
+                    ComposeDeck.refreshInProgress = false;
+                    ComposeDeck.refreshMutex.unlock ();
+
+                    if (scheduleAgain) {
+                        ComposeDeck.discoverApps ();
+                    }
+                    return false;
+                });
+                return 0;
+            }, false);
         }
 
         /*
@@ -878,21 +949,14 @@ namespace Logic {
          * container actions still produce visible feedback.
          */
         private static void finishAppAction (int64 startedAt, string? error = null, string? success = null) {
+            var failedPaths = new HashTable<string, bool> (str_hash, str_equal);
             List<ComposeApp> apps;
-            fetchApps (out apps);
+            bool reachable = ComposeDeck.fetchApps (out apps, failedPaths);
 
             GLib.MainContext.default ().invoke (() => {
-                ComposeDeck.state.apps = (owned) apps;
+                ComposeDeck.applyApps ((owned) apps, failedPaths, reachable);
                 ComposeDeck.state.actionError = error;
                 ComposeDeck.state.actionSuccess = success;
-                string? selectedPath = (ComposeDeck.state.selectedApp != null) ? ComposeDeck.state.selectedApp.path : null;
-                if (selectedPath != null) {
-                    ComposeApp? found = null;
-                    foreach (var candidate in ComposeDeck.state.apps) {
-                        if (candidate.path == selectedPath) { found = candidate; break; }
-                    }
-                    ComposeDeck.state.selectedApp = found;
-                }
 
                 int64 elapsedMs = (GLib.get_monotonic_time() - startedAt) / 1000;
                 int64 minVisibleMs = 700;
@@ -1092,24 +1156,34 @@ namespace Logic {
 
                 // An empty declaration list means the compose file could not
                 // be parsed; never treat every container as an orphan then.
+                string? queryError = null;
                 if (declared.length() > 0) {
                     bool anyRunning = false;
-                    var services = ComposeService.listServices(app.path, app.projectName, out anyRunning);
-                    foreach (var service in services) {
-                        if (service.containerName == "") continue;
-                        if (declaredNames.contains(service.name)) continue;
-                        orphanCount++;
-                        if (ComposeService.removeContainer(service.containerName)) {
-                            removed++;
-                        } else {
-                            failed.append(service.name);
+                    bool queryOk = false;
+                    var services = ComposeService.listServices(app.path, app.projectName, out anyRunning, out queryOk);
+                    if (!queryOk) {
+                        queryError = "Could not query containers for %s".printf(app.name);
+                    } else {
+                        foreach (var service in services) {
+                            if (service.containerName == "") continue;
+                            if (declaredNames.contains(service.name)) continue;
+                            orphanCount++;
+                            if (ComposeService.removeContainer(service.containerName)) {
+                                removed++;
+                            } else {
+                                failed.append(service.name);
+                            }
                         }
                     }
                 }
 
-                string? error = ComposeDeck.formatFailures("remove", failed);
+                string? error = queryError != null
+                    ? queryError
+                    : ComposeDeck.formatFailures("remove", failed);
                 string? success = null;
-                if (orphanCount == 0) {
+                if (error != null) {
+                    success = null;
+                } else if (orphanCount == 0) {
                     success = "No orphan containers found in %s".printf(app.name);
                 } else if (removed > 0) {
                     success = "Removed %d orphan%s from %s".printf(

@@ -12,6 +12,8 @@ namespace Logic {
         private static string preferredEngine = "auto";
         private static ContainerEngine activeEngine = ContainerEngine.NONE;
         private static string? activeSocket = null;
+        private static GLib.Mutex engineMutex;
+        private static GLib.Mutex detectionMutex;
 
         /*
          * Picks the engine to use: "auto" (the default), "podman", or
@@ -19,22 +21,56 @@ namespace Logic {
          */
         public static void setPreferredEngine (string engine) {
             if (engine != "podman" && engine != "docker") engine = "auto";
-            if (ComposeService.preferredEngine == engine) return;
-            ComposeService.preferredEngine = engine;
-            ComposeService.resetEngine ();
+            ComposeService.engineMutex.lock ();
+            if (ComposeService.preferredEngine != engine) {
+                ComposeService.preferredEngine = engine;
+                ComposeService.activeEngine = ContainerEngine.NONE;
+                ComposeService.activeSocket = null;
+            }
+            ComposeService.engineMutex.unlock ();
         }
 
         public static string engineName () {
-            switch (ComposeService.activeEngine) {
+            return ComposeService.engineLabel (ComposeService.activeEngineType ());
+        }
+
+        public static ContainerEngine activeEngineType () {
+            ComposeService.engineMutex.lock ();
+            ContainerEngine engine = ComposeService.activeEngine;
+            ComposeService.engineMutex.unlock ();
+            return engine;
+        }
+
+        private static string engineLabel (ContainerEngine engine) {
+            switch (engine) {
                 case ContainerEngine.PODMAN: return "Podman";
                 case ContainerEngine.DOCKER: return "Docker";
                 default: return "container engine";
             }
         }
 
-        private static void resetEngine () {
-            ComposeService.activeEngine = ContainerEngine.NONE;
-            ComposeService.activeSocket = null;
+        /*
+         * The socket the next request should use. The copy is taken while
+         * the lock is held so another thread cannot clear it mid-request.
+         */
+        public static string? activeSocketPath () {
+            ComposeService.engineMutex.lock ();
+            string? sock = ComposeService.activeSocket;
+            ComposeService.engineMutex.unlock ();
+            return sock;
+        }
+
+        /*
+         * Drops the cached socket after a failed request so the next call
+         * re-detects the engine instead of retrying a dead endpoint.
+         */
+        private static void forgetSocket (string sock) {
+            ComposeService.engineMutex.lock ();
+            if (ComposeService.activeSocket == sock) {
+                ComposeService.activeEngine = ContainerEngine.NONE;
+                ComposeService.activeSocket = null;
+            }
+            ComposeService.engineMutex.unlock ();
         }
 
         /*
@@ -77,82 +113,248 @@ namespace Logic {
             return ContainerEngine.DOCKER;
         }
 
-        private static bool canConnect (string sock) {
-            if (!GLib.File.new_for_path(sock).query_exists()) return false;
-            try {
-                var probe = new GLib.Socket(GLib.SocketFamily.UNIX, GLib.SocketType.STREAM, GLib.SocketProtocol.DEFAULT);
-                probe.connect(new GLib.UnixSocketAddress(sock), null);
-                probe.close();
-                return true;
-            } catch (Error e) {
-                // Listening socket not accepting yet; treat as not ready.
-                return false;
-            }
-        }
+        /*
+         * Connects to an engine socket. The connect is non-blocking with a
+         * bounded wait, so a wedged engine cannot block a worker thread
+         * indefinitely. The returned socket is blocking with a send/receive
+         * timeout, which keeps the request itself bounded as well.
+         */
+        private static GLib.Socket? openSocket (string sock, uint timeoutSeconds) {
+            if (!GLib.File.new_for_path(sock).query_exists()) return null;
 
-        private static void startUnit (string unit) {
             try {
-                var proxy = new GLib.DBusProxy.for_bus_sync(GLib.BusType.SESSION,
-                    GLib.DBusProxyFlags.NONE, null,
-                    "org.freedesktop.systemd1",
-                    "/org/freedesktop/systemd1",
-                    "org.freedesktop.systemd1.Manager", null);
-                if (proxy != null) {
-                    proxy.call_sync("StartUnit",
-                        new GLib.Variant("(ss)", unit, "replace"),
-                        GLib.DBusCallFlags.NONE, 1000, null);
+                var socket = new GLib.Socket(GLib.SocketFamily.UNIX, GLib.SocketType.STREAM, GLib.SocketProtocol.DEFAULT);
+                socket.set_blocking(false);
+                try {
+                    socket.connect(new GLib.UnixSocketAddress(sock), null);
+                } catch (Error e) {
+                    // A non-blocking connect reports that it is still in
+                    // progress; wait for the result below.
                 }
+                if (!socket.condition_timed_wait(GLib.IOCondition.OUT, 2 * 1000 * 1000, null)) {
+                    ComposeService.closeQuietly(socket);
+                    return null;
+                }
+                bool connected = false;
+                try {
+                    connected = socket.check_connect_result();
+                } catch (Error e) {
+                    connected = false;
+                }
+                if (!connected) {
+                    ComposeService.closeQuietly(socket);
+                    return null;
+                }
+                socket.set_blocking(true);
+                socket.set_timeout(timeoutSeconds);
+                return socket;
             } catch (Error e) {
-                // The unit may not exist on this system; ignore and retry
-                // on the next poll.
+                // The socket could not be created; treat it as down.
+                return null;
             }
         }
 
         /*
-         * Starts the user services backing the engine. Rootless Podman and
+         * Reads until the server closes the connection. Returns false when
+         * the read fails or times out, so callers do not mistake a partial
+         * response for an empty container list.
+         */
+        private static bool readAll (GLib.Socket socket, GLib.ByteArray response) {
+            var buf = new uint8[65536];
+            try {
+                ssize_t received;
+                while ((received = socket.receive(buf, null)) > 0) {
+                    response.append(buf[:received]);
+                }
+                return true;
+            } catch (Error e) {
+                return false;
+            }
+        }
+
+        private static void closeQuietly (GLib.Socket socket) {
+            try {
+                socket.close();
+            } catch (Error e) {
+                // Ignore failures while closing a finished request.
+            }
+        }
+
+        private static int httpStatus (string response) {
+            if (!response.has_prefix("HTTP/")) return -1;
+            int space = response.index_of(" ");
+            if (space < 0) return -1;
+            string rest = response.substring(space + 1);
+            int end = rest.index_of(" ");
+            if (end < 0) end = rest.length;
+            return int.parse(rest.substring(0, end));
+        }
+
+        /*
+         * A listening socket is not necessarily a working engine. Podman
+         * Desktop can leave systemd's listener on an unlinked socket, and a
+         * socket-activated service can accept a connection before it is
+         * ready, so probe with a real GET /_ping and require a 200.
+         */
+        private static bool ping (string sock) {
+            var socket = ComposeService.openSocket(sock, 2);
+            if (socket == null) return false;
+
+            bool ok = false;
+            try {
+                string request = "GET /_ping HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+                socket.send(request.data, null);
+                var response = new GLib.ByteArray();
+                if (ComposeService.readAll(socket, response)) {
+                    response.append(new uint8[] { 0 });
+                    ok = ComposeService.httpStatus((string) response.data) == 200;
+                }
+            } catch (Error e) {
+                ok = false;
+            }
+            ComposeService.closeQuietly(socket);
+            return ok;
+        }
+
+        private static GLib.DBusProxy? systemdManager () {
+            try {
+                return new GLib.DBusProxy.for_bus_sync(GLib.BusType.SESSION,
+                    GLib.DBusProxyFlags.NONE, null,
+                    "org.freedesktop.systemd1",
+                    "/org/freedesktop/systemd1",
+                    "org.freedesktop.systemd1.Manager", null);
+            } catch (Error e) {
+                return null;
+            }
+        }
+
+        /*
+         * Calls a unit method on the user systemd manager. Returns false
+         * when the unit is absent or the bus call fails.
+         */
+        private static bool callUnit (string method, string unit) {
+            var manager = ComposeService.systemdManager();
+            if (manager == null) return false;
+            try {
+                manager.call_sync(method,
+                    new GLib.Variant("(ss)", unit, "replace"),
+                    GLib.DBusCallFlags.NONE, 2000, null);
+                return true;
+            } catch (Error e) {
+                // The unit may not exist on this system; ignore and retry
+                // on the next poll.
+                return false;
+            }
+        }
+
+        /*
+         * Stops a unit and waits briefly for its job to finish. Recreating
+         * the socket while the old API service is still shutting down would
+         * race with the service removing the socket path when it exits.
+         */
+        private static void stopUnitAndWait (string unit) {
+            var manager = ComposeService.systemdManager();
+            if (manager == null) return;
+            try {
+                manager.call_sync("StopUnit",
+                    new GLib.Variant("(ss)", unit, "replace"),
+                    GLib.DBusCallFlags.NONE, 2000, null);
+            } catch (Error e) {
+                return;
+            }
+
+            for (int i = 0; i < 30; i++) {
+                string? state = ComposeService.unitActiveState(manager, unit);
+                if (state == null || state == "inactive" || state == "failed") return;
+                GLib.Thread.usleep(100 * 1000);
+            }
+        }
+
+        private static string? unitActiveState (GLib.DBusProxy manager, string unit) {
+            try {
+                GLib.Variant reply = manager.call_sync("GetUnit",
+                    new GLib.Variant("(s)", unit),
+                    GLib.DBusCallFlags.NONE, 1000, null);
+                string path = reply.get_child_value(0).get_string();
+                var props = new GLib.DBusProxy.for_bus_sync(GLib.BusType.SESSION,
+                    GLib.DBusProxyFlags.NONE, null,
+                    "org.freedesktop.systemd1",
+                    path,
+                    "org.freedesktop.DBus.Properties", null);
+                if (props == null) return null;
+                GLib.Variant value = props.call_sync("Get",
+                    new GLib.Variant("(ss)", "org.freedesktop.systemd1.Unit", "ActiveState"),
+                    GLib.DBusCallFlags.NONE, 1000, null);
+                return value.get_child_value(0).get_variant().get_string();
+            } catch (Error e) {
+                return null;
+            }
+        }
+
+        /*
+         * Starts the user sockets backing the engine. Rootless Podman and
          * rootless Docker are both session units. Rootful Docker must
          * already be running; starting it needs administrative privileges.
          */
-        private static void startService () {
+        private static void startService (string engine) {
             if (ComposeService.overrideSocket () != null) return;
 
-            if (ComposeService.preferredEngine == "podman") {
-                ComposeService.startUnit ("podman.service");
-            } else if (ComposeService.preferredEngine == "docker") {
-                ComposeService.startUnit ("docker.service");
+            if (engine == "podman") {
+                ComposeService.startEngineSocket("podman");
+            } else if (engine == "docker") {
+                ComposeService.startEngineSocket("docker");
             } else {
-                ComposeService.startUnit ("podman.service");
-                ComposeService.startUnit ("docker.service");
+                ComposeService.startEngineSocket("podman");
+                ComposeService.startEngineSocket("docker");
             }
-            ComposeService.lastActivation = GLib.get_monotonic_time();
+        }
+
+        /*
+         * Restarts the socket unit so a listener left on an unlinked socket
+         * is recreated. Restart also starts the unit when it is inactive,
+         * which covers a cold boot. The old service is stopped first: one
+         * left running on a replaced socket still removes the socket path
+         * by name when it exits, and it would otherwise keep serving a
+         * listener nobody can reach. The service unit is only a fallback
+         * for installs without a socket unit.
+         */
+        private static void startEngineSocket (string engine) {
+            ComposeService.stopUnitAndWait(engine + ".service");
+            if (ComposeService.callUnit("RestartUnit", engine + ".socket")) return;
+            ComposeService.callUnit("StartUnit", engine + ".service");
         }
 
         private static bool probeEngine (ContainerEngine engine) {
             foreach (var sock in ComposeService.engineSockets (engine)) {
-                if (ComposeService.canConnect (sock)) {
+                if (ComposeService.ping(sock)) {
+                    ComposeService.engineMutex.lock ();
                     ComposeService.activeEngine = engine;
                     ComposeService.activeSocket = sock;
-                    GLib.debug("container engine: %s at %s", ComposeService.engineName(), sock);
+                    ComposeService.engineMutex.unlock ();
+                    GLib.debug("container engine: %s at %s", ComposeService.engineLabel(engine), sock);
                     return true;
                 }
             }
             return false;
         }
 
-        private static bool detectEngine () {
+        private static bool detectEngine (string engine) {
             string? override = ComposeService.overrideSocket ();
             if (override != null) {
-                if (!ComposeService.canConnect (override)) return false;
-                ComposeService.activeEngine = ComposeService.engineForSocket (override);
+                if (!ComposeService.ping(override)) return false;
+                ContainerEngine detected = ComposeService.engineForSocket (override);
+                ComposeService.engineMutex.lock ();
+                ComposeService.activeEngine = detected;
                 ComposeService.activeSocket = override;
-                GLib.debug("container engine: %s at %s (override)", ComposeService.engineName(), override);
+                ComposeService.engineMutex.unlock ();
+                GLib.debug("container engine: %s at %s (override)", ComposeService.engineLabel(detected), override);
                 return true;
             }
 
-            if (ComposeService.preferredEngine == "podman") {
+            if (engine == "podman") {
                 return ComposeService.probeEngine (ContainerEngine.PODMAN);
             }
-            if (ComposeService.preferredEngine == "docker") {
+            if (engine == "docker") {
                 return ComposeService.probeEngine (ContainerEngine.DOCKER);
             }
 
@@ -165,60 +367,96 @@ namespace Logic {
         /*
          * Makes sure a container engine is reachable. On a cold boot
          * nothing may be listening, so this starts the matching systemd
-         * user unit when needed. Failed activation attempts are throttled
+         * user socket when needed. Failed activation attempts are throttled
          * to once per 30s so a broken engine can't turn every poll into a
          * unit-start storm.
          */
         public static bool ensureService () {
-            if (ComposeService.detectEngine ()) return true;
+            ComposeService.detectionMutex.lock ();
+
+            ComposeService.engineMutex.lock ();
+            string engine = ComposeService.preferredEngine;
+            ComposeService.engineMutex.unlock ();
+
+            if (ComposeService.detectEngine (engine)) {
+                ComposeService.detectionMutex.unlock ();
+                return true;
+            }
+
+            // A socket that answered before may have been removed or
+            // replaced since, so never keep using the cached one.
+            ComposeService.engineMutex.lock ();
+            ComposeService.activeEngine = ContainerEngine.NONE;
+            ComposeService.activeSocket = null;
+            ComposeService.engineMutex.unlock ();
 
             int64 now = GLib.get_monotonic_time();
             if (now - ComposeService.lastActivation > 30 * 1000 * 1000) {
-                GLib.debug("container engine not reachable, activating service");
-                ComposeService.startService();
-                for (int i = 0; i < 10; i++) {
-                    if (ComposeService.detectEngine ()) return true;
-                    GLib.Thread.usleep(100 * 1000);
-                }
-                ComposeService.resetEngine ();
+                ComposeService.lastActivation = now;
+                GLib.debug("container engine not reachable, restarting its socket");
+                ComposeService.startService(engine);
+                // Do not wait here. The next refresh, or the Retry button,
+                // will pick the engine up without blocking the UI.
             }
+            ComposeService.detectionMutex.unlock ();
             return false;
         }
 
-        public static GLib.List<AppService> listServices (string path, string projectName, out bool anyRunning) {
+        /*
+         * Lists a project's containers. ok is false when the engine could
+         * not be queried, so callers can keep their last known state
+         * instead of reporting every container as stopped.
+         */
+        public static GLib.List<AppService> listServices (string path, string projectName, out bool anyRunning, out bool ok) {
             anyRunning = false;
+            ok = false;
+            if (!ComposeService.ensureService()) return new GLib.List<AppService>();
+            return ComposeService.listServicesOn(ComposeService.activeSocketPath(), projectName, out anyRunning, out ok);
+        }
+
+        /*
+         * Lists a project's containers over an already detected socket.
+         * Callers that query several projects use this to probe the engine
+         * only once per refresh.
+         */
+        public static GLib.List<AppService> listServicesOn (string? sock, string projectName, out bool anyRunning, out bool ok) {
+            anyRunning = false;
+            ok = false;
             var result = new GLib.List<AppService>();
-
-            if (!ComposeService.ensureService()) return result;
-
-            string? sock = ComposeService.activeSocket;
             if (sock == null) return result;
 
-            try {
-                var socket = new GLib.Socket(GLib.SocketFamily.UNIX, GLib.SocketType.STREAM, GLib.SocketProtocol.DEFAULT);
-                var addr = new GLib.UnixSocketAddress(sock);
-                socket.connect(addr, null);
-                socket.set_timeout(5);
+            var socket = ComposeService.openSocket(sock, 5);
+            if (socket == null) {
+                ComposeService.forgetSocket(sock);
+                return result;
+            }
 
+            bool received = false;
+            var response = new GLib.ByteArray();
+            try {
                 string filter = "{\"label\":[\"com.docker.compose.project=" + projectName + "\"]}";
                 string encoded = GLib.Uri.escape_string(filter);
-                string request = "GET /containers/json?all=true&filters=" + encoded + " HTTP/1.0\r\nHost: localhost\r\n\r\n";
+                string request = "GET /containers/json?all=true&filters=" + encoded + " HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n";
                 socket.send(request.data, null);
+                received = ComposeService.readAll(socket, response);
+            } catch (Error e) {
+                received = false;
+            }
+            ComposeService.closeQuietly(socket);
 
-                var buf = new uint8[65536];
-                var response = new GLib.ByteArray();
-                ssize_t received;
-                while ((received = socket.receive(buf, null)) > 0) {
-                    response.append(buf[:received]);
-                }
-                response.append(new uint8[] { 0 });
-                socket.close();
+            if (!received) {
+                ComposeService.forgetSocket(sock);
+                return result;
+            }
 
-                string resp = (string) response.data;
-                int bodyStart = resp.index_of("\r\n\r\n");
-                if (bodyStart < 0) return result;
-                string body = resp.substring(bodyStart + 4);
+            response.append(new uint8[] { 0 });
+            string resp = (string) response.data;
+            if (ComposeService.httpStatus(resp) != 200) return result;
+            int bodyStart = resp.index_of("\r\n\r\n");
+            if (bodyStart < 0) return result;
+            string body = resp.substring(bodyStart + 4);
 
+            try {
                 var parser = new Json.Parser();
                 parser.load_from_data(body, -1);
                 var root = parser.get_root();
@@ -310,6 +548,7 @@ namespace Logic {
                     }
                     result.append(service);
                 }
+                ok = true;
                 return result;
             } catch (Error e) {
                 return result;
@@ -318,8 +557,9 @@ namespace Logic {
 
         public static bool isRunning (string path, string projectName) {
             bool anyRunning = false;
-            ComposeService.listServices(path, projectName, out anyRunning);
-            return anyRunning;
+            bool ok = false;
+            ComposeService.listServices(path, projectName, out anyRunning, out ok);
+            return ok && anyRunning;
         }
 
         /*
@@ -327,40 +567,38 @@ namespace Logic {
          * reports success based on the HTTP status code.
          */
         private static bool containerRequest (string method, string resource) {
-            string? sock = ComposeService.activeSocket;
+            string? sock = ComposeService.activeSocketPath();
+            if (sock == null) {
+                if (!ComposeService.ensureService()) return false;
+                sock = ComposeService.activeSocketPath();
+            }
             if (sock == null) return false;
-            if (!ComposeService.canConnect(sock)) return false;
 
-            try {
-                var socket = new GLib.Socket(GLib.SocketFamily.UNIX, GLib.SocketType.STREAM, GLib.SocketProtocol.DEFAULT);
-                var addr = new GLib.UnixSocketAddress(sock);
-                socket.connect(addr, null);
-                socket.set_timeout(10);
-
-                string request = method + " /containers/" + resource + " HTTP/1.0\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n";
-                socket.send(request.data, null);
-
-                var buf = new uint8[4096];
-                var response = new GLib.ByteArray();
-                ssize_t received;
-                while ((received = socket.receive(buf, null)) > 0) {
-                    response.append(buf[:received]);
-                }
-                socket.close();
-                response.append(new uint8[] { 0 });
-
-                string resp = (string) response.data;
-                int start = resp.index_of(" ") + 1;
-                if (start <= 0) return false;
-                string rest = resp.substring(start);
-                int end = rest.index_of(" ");
-                if (end < 0) end = rest.length;
-                string codeStr = rest.substring(0, end);
-                int code = int.parse (codeStr);
-                return code >= 200 && code < 300;
-            } catch (Error e) {
+            var socket = ComposeService.openSocket(sock, 10);
+            if (socket == null) {
+                ComposeService.forgetSocket(sock);
                 return false;
             }
+
+            int status = -1;
+            try {
+                string request = method + " /containers/" + resource + " HTTP/1.0\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                socket.send(request.data, null);
+                var response = new GLib.ByteArray();
+                if (ComposeService.readAll(socket, response)) {
+                    response.append(new uint8[] { 0 });
+                    status = ComposeService.httpStatus((string) response.data);
+                }
+            } catch (Error e) {
+                status = -1;
+            }
+            ComposeService.closeQuietly(socket);
+
+            if (status < 0) {
+                ComposeService.forgetSocket(sock);
+                return false;
+            }
+            return status >= 200 && status < 300;
         }
 
         private static bool containerAction (string name, string action) {
@@ -372,35 +610,33 @@ namespace Logic {
          * on any failure.
          */
         private static string? containerInspect (string name) {
-            string? sock = ComposeService.activeSocket;
+            string? sock = ComposeService.activeSocketPath();
             if (sock == null) return null;
-            if (!ComposeService.canConnect(sock)) return null;
 
-            try {
-                var socket = new GLib.Socket(GLib.SocketFamily.UNIX, GLib.SocketType.STREAM, GLib.SocketProtocol.DEFAULT);
-                var addr = new GLib.UnixSocketAddress(sock);
-                socket.connect(addr, null);
-                socket.set_timeout(10);
-
-                string request = "GET /containers/" + name + "/json HTTP/1.0\r\nHost: localhost\r\n\r\n";
-                socket.send(request.data, null);
-
-                var buf = new uint8[65536];
-                var response = new GLib.ByteArray();
-                ssize_t received;
-                while ((received = socket.receive(buf, null)) > 0) {
-                    response.append(buf[:received]);
-                }
-                socket.close();
-                response.append(new uint8[] { 0 });
-
-                string resp = (string) response.data;
-                int bodyStart = resp.index_of("\r\n\r\n");
-                if (bodyStart < 0) return null;
-                return resp.substring(bodyStart + 4);
-            } catch (Error e) {
+            var socket = ComposeService.openSocket(sock, 5);
+            if (socket == null) {
+                ComposeService.forgetSocket(sock);
                 return null;
             }
+
+            string? body = null;
+            try {
+                string request = "GET /containers/" + name + "/json HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+                socket.send(request.data, null);
+                var response = new GLib.ByteArray();
+                if (ComposeService.readAll(socket, response)) {
+                    response.append(new uint8[] { 0 });
+                    string resp = (string) response.data;
+                    int bodyStart = resp.index_of("\r\n\r\n");
+                    if (bodyStart >= 0 && ComposeService.httpStatus(resp) == 200) {
+                        body = resp.substring(bodyStart + 4);
+                    }
+                }
+            } catch (Error e) {
+                body = null;
+            }
+            ComposeService.closeQuietly(socket);
+            return body;
         }
 
         /*
@@ -410,27 +646,29 @@ namespace Logic {
          * stream. Both shapes are handled here.
          */
         public static string? containerLogs (string name, int tail = 200) {
-            string? sock = ComposeService.activeSocket;
+            string? sock = ComposeService.activeSocketPath();
+            if (sock == null) {
+                if (!ComposeService.ensureService()) return null;
+                sock = ComposeService.activeSocketPath();
+            }
             if (sock == null) return null;
-            if (!ComposeService.canConnect(sock)) return null;
+
+            var socket = ComposeService.openSocket(sock, 10);
+            if (socket == null) {
+                ComposeService.forgetSocket(sock);
+                return null;
+            }
 
             try {
-                var socket = new GLib.Socket(GLib.SocketFamily.UNIX, GLib.SocketType.STREAM, GLib.SocketProtocol.DEFAULT);
-                var addr = new GLib.UnixSocketAddress(sock);
-                socket.connect(addr, null);
-                socket.set_timeout(10);
-
                 string tailParam = tail > 0 ? tail.to_string () : "all";
-                string request = "GET /containers/" + name + "/logs?stdout=1&stderr=1&tail=" + tailParam + " HTTP/1.0\r\nHost: localhost\r\n\r\n";
+                string request = "GET /containers/" + name + "/logs?stdout=1&stderr=1&tail=" + tailParam + " HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n";
                 socket.send(request.data, null);
 
-                var buf = new uint8[65536];
                 var response = new GLib.ByteArray();
-                ssize_t received;
-                while ((received = socket.receive(buf, null)) > 0) {
-                    response.append(buf[:received]);
+                if (!ComposeService.readAll(socket, response)) {
+                    ComposeService.forgetSocket(sock);
+                    return null;
                 }
-                socket.close();
 
                 // Find body start in raw bytes (HTTP headers end at \r\n\r\n).
                 // We must work with raw bytes because the multiplexed log stream
@@ -483,7 +721,10 @@ namespace Logic {
                 if (fallback.len > 0) return fallback.str;
                 return null;
             } catch (Error e) {
+                ComposeService.forgetSocket(sock);
                 return null;
+            } finally {
+                ComposeService.closeQuietly(socket);
             }
         }
 
@@ -518,12 +759,13 @@ namespace Logic {
             if (filePath == null) return false;
             if (!ComposeService.ensureService ()) return false;
 
+            ContainerEngine engine = ComposeService.activeEngineType ();
             string cli;
             string fallbackCli;
-            if (ComposeService.activeEngine == ContainerEngine.PODMAN) {
+            if (engine == ContainerEngine.PODMAN) {
                 cli = "podman";
                 fallbackCli = "podman-compose";
-            } else if (ComposeService.activeEngine == ContainerEngine.DOCKER) {
+            } else if (engine == ContainerEngine.DOCKER) {
                 cli = "docker";
                 fallbackCli = "docker-compose";
             } else {

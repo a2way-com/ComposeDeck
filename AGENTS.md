@@ -11,12 +11,12 @@ ComposeDeck is a GTK4/libadwaita app for managing Docker Compose projects on Pod
 - `src/Logic/Main.vala` — entry point; runs `Logic.Application`.
 - `src/Logic/Application.vala` — `Adw.Application` lifecycle. Creates the central `State`, presents `Views.Window`, and calls `ComposeDeck.start()`. Views obtain state through `Logic.Application.getState()`.
 - `src/Logic/ComposeDeck.vala` — business logic and orchestration. Scans the apps folder, parses compose files, schedules refreshes, and runs app actions. It mutates `State`, then emits `State.changed`.
-- `src/Logic/ComposeService.vala` — container-engine integration. Detects and activates Podman or Docker, then performs the Docker-compatible socket calls. It contains no business orchestration.
+- `src/Logic/ComposeService.vala` — container-engine integration. Detects and activates Podman or Docker with a bounded `GET /_ping` probe, then performs the Docker-compatible socket calls. Every socket operation is time-limited; a stale listener is recovered by restarting the engine's systemd socket unit. It contains no business orchestration.
 - `src/Logic/State.vala` — shared state and settings: `apps`, `selectedApp` (`null` means Overview), the computed `overviewSelected`, `actionInProgress`, `actionError`/`actionSuccess`, `engineReachable`, `refreshInterval`, `pinnedApps`, window size, and the `changed` signal.
 - `src/Logic/ContainerEngine.vala`, `ComposeApp.vala`, `AppService.vala`, `AppPort.vala`, `AppShortcut.vala`, `EnvDocument.vala`, and `WebAppBrowser.vala` — engine, model, and helper types. `EnvDocument` parses and writes a project's `.env` file, keeping comments, quoting, and untouched lines; entries are listed and saved alphabetically, with a comment block moving with the entry below it, and the editor shows that comment above the entry.
 - `src/Views/*.vala` — GTK controllers. They own template bindings, signals, and rendering from `State`. They contain no business logic and no polling timers.
 
-`ComposeDeck.start()` installs a one-second timeout that rediscovers apps once the configured `State.refreshInterval` (default 10 seconds) has elapsed. Views re-render when `State` emits `changed`; do not add polling timers to views.
+`ComposeDeck.start()` installs a one-second timeout that rediscovers apps once the configured `State.refreshInterval` (default 10 seconds) has elapsed. Discovery runs on a worker thread and overlapping requests collapse into one follow-up refresh. When a project's engine query fails, its last known service state is kept and `State.engineReachable` reports the outage rather than resetting every app to stopped. Views re-render when `State` emits `changed`; do not add polling timers to views.
 
 ## UI declaration
 

@@ -57,8 +57,8 @@ variables, and save. Values whose names look like credentials (`KEY`, `TOKEN`,
 Saving can recreate the project's containers through compose, so the new
 values take effect. Variables are listed and saved alphabetically; a comment
 directly above a variable in the file is shown above it in the editor.
-ComposeDeck keeps the comments and quoting, and writes the file with `0600`
-permissions.
+ComposeDeck keeps the comments and quoting, ends the file with an empty line,
+and writes it with `0600` permissions.
 
 ## Install
 

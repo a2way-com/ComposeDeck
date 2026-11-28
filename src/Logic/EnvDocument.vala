@@ -42,7 +42,6 @@ namespace Logic {
      */
     public class EnvDocument : GLib.Object {
         public GLib.List<EnvLine> lines = new GLib.List<EnvLine> ();
-        private bool trailingNewline = true;
 
         public static string envPath (string appPath) {
             return appPath + "/.env";
@@ -155,13 +154,13 @@ namespace Logic {
         }
 
         public EnvLine appendEntry (string key, string value) {
+            this.ensureTrailingBlankLine ();
             var line = new EnvLine ();
             line.kind = EnvLineKind.ENTRY;
             line.key = key;
             line.value = value;
             line.dirty = true;
             this.lines.append (line);
-            this.trailingNewline = true;
             return line;
         }
 
@@ -237,7 +236,24 @@ namespace Logic {
             this.lines = (owned) sorted;
         }
 
+        /*
+         * Dotenv files end with a blank line so an entry appended later
+         * cannot inherit a trailing comment block.
+         */
+        private void ensureTrailingBlankLine () {
+            if (this.lines.length () == 0) return;
+            if (this.lines.nth_data (this.lines.length () - 1).kind ==
+                EnvLineKind.BLANK) {
+                return;
+            }
+
+            var blank = new EnvLine ();
+            blank.kind = EnvLineKind.BLANK;
+            this.lines.append (blank);
+        }
+
         public string toText () {
+            this.ensureTrailingBlankLine ();
             var text = new StringBuilder ();
             bool first = true;
             foreach (var line in this.lines) {
@@ -245,7 +261,7 @@ namespace Logic {
                 text.append (line.render ());
                 first = false;
             }
-            if (!first && this.trailingNewline) text.append_c ('\n');
+            if (!first) text.append_c ('\n');
             return text.str;
         }
 
@@ -316,8 +332,7 @@ namespace Logic {
 
         private void parse (string text) {
             this.lines = new GLib.List<EnvLine> ();
-            this.trailingNewline = text.has_suffix ("\n");
-            string body = this.trailingNewline
+            string body = text.has_suffix ("\n")
                 ? text.substring (0, text.length - 1) : text;
             if (body == "") {
                 if (text != "") {
@@ -325,11 +340,13 @@ namespace Logic {
                     blank.kind = EnvLineKind.BLANK;
                     this.lines.append (blank);
                 }
+                this.ensureTrailingBlankLine ();
                 return;
             }
             foreach (var rawLine in body.split ("\n")) {
                 this.lines.append (EnvDocument.parseLine (rawLine));
             }
+            this.ensureTrailingBlankLine ();
         }
 
         private static EnvLine parseLine (string rawLine) {

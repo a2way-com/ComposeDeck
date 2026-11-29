@@ -4,8 +4,11 @@ ComposeDeck is a GTK4/libadwaita desktop app for managing Docker Compose
 projects running on Podman or Docker.
 
 It scans a folder for compose projects, shows which services are running, and
-lets you start, stop, and restart individual apps or all of them at once. Each
-project's `.env` file can be viewed and edited from the app.
+lets you start, stop, and restart individual apps or all of them at once. The
+Restart button on an app's page also has a menu for deeper restarts: recreate
+containers from the compose file, rebuild images and recreate, or tear down and
+start from scratch. Each project's `.env` file can be viewed and edited from
+the app.
 
 ## Why this exists
 

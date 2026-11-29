@@ -135,25 +135,17 @@ template $AppDetailsPage: Gtk.Box {
           };
         }
 
-        Gtk.Button restartButton {
+        Adw.SplitButton restartButton {
           hexpand: false;
           valign: center;
           css-classes: ["flat"];
+          label: "Restart";
+          icon-name: "view-refresh-symbolic";
+          tooltip-text: "Restarts the existing containers";
+          menu-model: restartMenu;
+          dropdown-tooltip: "More restart options";
           margin-top: 6;
           margin-bottom: 6;
-          child: Gtk.Box {
-            orientation: horizontal;
-            spacing: 6;
-            halign: center;
-            valign: center;
-            Gtk.Image {
-              icon-name: "view-refresh-symbolic";
-              pixel-size: 16;
-            }
-            Gtk.Label {
-              label: "Restart";
-            }
-          };
         }
 
         Gtk.Button orphanButton {
@@ -238,6 +230,25 @@ template $AppDetailsPage: Gtk.Box {
           margin-bottom: 6;
         }
       }
+    }
+  }
+}
+
+menu restartMenu {
+  section {
+    item {
+      label: "Recreate containers";
+      action: "restart.recreate";
+    }
+
+    item {
+      label: "Rebuild images and recreate";
+      action: "restart.rebuild";
+    }
+
+    item {
+      label: "Full teardown and start";
+      action: "restart.teardown";
     }
   }
 }

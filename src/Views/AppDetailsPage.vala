@@ -24,7 +24,7 @@ namespace Views {
         [GtkChild] private unowned Gtk.Button composeButton;
         [GtkChild] private unowned Gtk.Button startButton;
         [GtkChild] private unowned Gtk.Button stopButton;
-        [GtkChild] private unowned Gtk.Button restartButton;
+        [GtkChild] private unowned Adw.SplitButton restartButton;
         [GtkChild] private unowned Gtk.Button orphanButton;
         [GtkChild] private unowned Adw.Spinner actionSpinner;
         [GtkChild] private unowned Gtk.Label shortcutsHeading;
@@ -34,6 +34,7 @@ namespace Views {
         [GtkChild] private unowned Gtk.Box servicesBox;
 
         private Logic.State state;
+        private GLib.SimpleActionGroup restartActions;
         private List<Adw.PreferencesGroup> serviceGroups = new List<Adw.PreferencesGroup> ();
         private List<Adw.PreferencesRow> shortcutRows = new List<Adw.PreferencesRow> ();
 
@@ -50,6 +51,7 @@ namespace Views {
             this.orphanButton.clicked.connect(this.onRemoveOrphansClicked);
             this.retryButton.clicked.connect(this.onRetryClicked);
 
+            this.setupRestartActions ();
             this.render();
         }
 
@@ -274,6 +276,46 @@ namespace Views {
             var selected = this.state.selectedApp;
             if (selected == null) return;
             Logic.ComposeDeck.restartApp(selected);
+        }
+
+        /*
+         * Builds the restart menu attached to the Restart split button.
+         * The button itself keeps the plain container restart.
+         */
+        private void setupRestartActions () {
+            this.restartActions = new GLib.SimpleActionGroup ();
+
+            var recreate = new GLib.SimpleAction ("recreate", null);
+            recreate.activate.connect (this.onRecreateActivated);
+            this.restartActions.add_action (recreate);
+
+            var rebuild = new GLib.SimpleAction ("rebuild", null);
+            rebuild.activate.connect (this.onRebuildActivated);
+            this.restartActions.add_action (rebuild);
+
+            var teardown = new GLib.SimpleAction ("teardown", null);
+            teardown.activate.connect (this.onTeardownActivated);
+            this.restartActions.add_action (teardown);
+
+            this.insert_action_group ("restart", this.restartActions);
+        }
+
+        private void onRecreateActivated (GLib.Variant? parameter) {
+            var selected = this.state.selectedApp;
+            if (selected == null) return;
+            Logic.ComposeDeck.recreateApp (selected);
+        }
+
+        private void onRebuildActivated (GLib.Variant? parameter) {
+            var selected = this.state.selectedApp;
+            if (selected == null) return;
+            Logic.ComposeDeck.rebuildApp (selected);
+        }
+
+        private void onTeardownActivated (GLib.Variant? parameter) {
+            var selected = this.state.selectedApp;
+            if (selected == null) return;
+            Logic.ComposeDeck.teardownApp (selected);
         }
 
         private void onRemoveOrphansClicked () {

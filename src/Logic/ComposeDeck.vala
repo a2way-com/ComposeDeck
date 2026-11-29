@@ -1072,6 +1072,73 @@ namespace Logic {
         }
 
         /*
+         * Recreates an app's containers from its compose file, so edits
+         * to the file or its .env values take effect. restartApp only
+         * restarts the existing containers and never reads the file.
+         */
+        public static void recreateApp (ComposeApp app) {
+            if (ComposeDeck.state.actionInProgress) return;
+            ComposeDeck.beginAppAction();
+
+            int64 startedAt = GLib.get_monotonic_time();
+            GLib.Thread.create<int> (() => {
+                bool recreated = ComposeService.composeRecreate (app.path);
+                string? error = recreated
+                    ? null
+                    : "Failed to recreate %s".printf (app.name);
+                string? success = recreated
+                    ? "Recreated %s".printf (app.name)
+                    : null;
+                ComposeDeck.finishAppAction (startedAt, error, success);
+                return 0;
+            }, false);
+        }
+
+        /*
+         * Rebuilds the app's images and recreates its containers, so
+         * Dockerfile and build context changes take effect too.
+         */
+        public static void rebuildApp (ComposeApp app) {
+            if (ComposeDeck.state.actionInProgress) return;
+            ComposeDeck.beginAppAction();
+
+            int64 startedAt = GLib.get_monotonic_time();
+            GLib.Thread.create<int> (() => {
+                bool rebuilt = ComposeService.composeRebuild (app.path);
+                string? error = rebuilt
+                    ? null
+                    : "Failed to rebuild %s".printf (app.name);
+                string? success = rebuilt
+                    ? "Rebuilt and recreated %s".printf (app.name)
+                    : null;
+                ComposeDeck.finishAppAction (startedAt, error, success);
+                return 0;
+            }, false);
+        }
+
+        /*
+         * Removes the app's containers and networks, then starts it from
+         * the compose file again.
+         */
+        public static void teardownApp (ComposeApp app) {
+            if (ComposeDeck.state.actionInProgress) return;
+            ComposeDeck.beginAppAction();
+
+            int64 startedAt = GLib.get_monotonic_time();
+            GLib.Thread.create<int> (() => {
+                bool restarted = ComposeService.composeTeardown (app.path);
+                string? error = restarted
+                    ? null
+                    : "Failed to restart %s from scratch".printf (app.name);
+                string? success = restarted
+                    ? "Restarted %s from scratch".printf (app.name)
+                    : null;
+                ComposeDeck.finishAppAction (startedAt, error, success);
+                return 0;
+            }, false);
+        }
+
+        /*
          * Environment
          */
 
@@ -1112,28 +1179,6 @@ namespace Logic {
             }
             ComposeDeck.state.changed ();
             return true;
-        }
-
-        /*
-         * Recreates the app's containers through compose so edited .env
-         * values reach the running services.
-         */
-        public static void recreateApp (ComposeApp app) {
-            if (ComposeDeck.state.actionInProgress) return;
-            ComposeDeck.beginAppAction();
-
-            int64 startedAt = GLib.get_monotonic_time();
-            GLib.Thread.create<int> (() => {
-                bool recreated = ComposeService.composeUp (app.path);
-                string? error = recreated
-                    ? null
-                    : "Failed to recreate %s".printf (app.name);
-                string? success = recreated
-                    ? "Recreated %s".printf (app.name)
-                    : null;
-                ComposeDeck.finishAppAction (startedAt, error, success);
-                return 0;
-            }, false);
         }
 
         /*

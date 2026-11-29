@@ -743,19 +743,26 @@ namespace Logic {
             }
         }
 
-        public static bool composeUp (string path) {
+        /*
+         * Returns the compose file for a project directory, in the same
+         * order compose itself looks for one.
+         */
+        private static string? composeFileFor (string path) {
             string[] composeNames = {
                 "compose.yaml", "compose.yml",
                 "docker-compose.yaml", "docker-compose.yml"
             };
-            string? filePath = null;
             foreach (var composeName in composeNames) {
                 string candidate = path + "/" + composeName;
                 if (GLib.File.new_for_path(candidate).query_exists ()) {
-                    filePath = candidate;
-                    break;
+                    return candidate;
                 }
             }
+            return null;
+        }
+
+        private static bool runComposeCommand (string path, string subcommand, bool forceRecreate, bool build) {
+            string? filePath = ComposeService.composeFileFor (path);
             if (filePath == null) return false;
             if (!ComposeService.ensureService ()) return false;
 
@@ -772,17 +779,80 @@ namespace Logic {
                 return false;
             }
 
-            string[] primary = {
-                "flatpak-spawn", "--host", cli, "compose",
-                "-f", filePath, "up", "-d"
-            };
-            string[] fallback = {
-                "flatpak-spawn", "--host", fallbackCli,
-                "-f", filePath, "up", "-d"
-            };
+            string[] primary;
+            string[] fallback;
+            if (subcommand == "down") {
+                primary = {
+                    "flatpak-spawn", "--host", cli, "compose",
+                    "-f", filePath, "down", "--remove-orphans"
+                };
+                fallback = {
+                    "flatpak-spawn", "--host", fallbackCli,
+                    "-f", filePath, "down", "--remove-orphans"
+                };
+            } else if (build) {
+                primary = {
+                    "flatpak-spawn", "--host", cli, "compose",
+                    "-f", filePath, "up", "-d", "--force-recreate", "--build"
+                };
+                fallback = {
+                    "flatpak-spawn", "--host", fallbackCli,
+                    "-f", filePath, "up", "-d", "--force-recreate", "--build"
+                };
+            } else if (forceRecreate) {
+                primary = {
+                    "flatpak-spawn", "--host", cli, "compose",
+                    "-f", filePath, "up", "-d", "--force-recreate"
+                };
+                fallback = {
+                    "flatpak-spawn", "--host", fallbackCli,
+                    "-f", filePath, "up", "-d", "--force-recreate"
+                };
+            } else {
+                primary = {
+                    "flatpak-spawn", "--host", cli, "compose",
+                    "-f", filePath, "up", "-d"
+                };
+                fallback = {
+                    "flatpak-spawn", "--host", fallbackCli,
+                    "-f", filePath, "up", "-d"
+                };
+            }
 
             if (ComposeService.runCompose (primary) == 0) return true;
             return ComposeService.runCompose (fallback) == 0;
+        }
+
+        public static bool composeUp (string path) {
+            return ComposeService.runComposeCommand (path, "up", false, false);
+        }
+
+        /*
+         * Recreates every container from the compose file. A plain
+         * compose up only replaces services whose configuration changed;
+         * the force flag rebuilds them all so edits reliably take effect.
+         */
+        public static bool composeRecreate (string path) {
+            return ComposeService.runComposeCommand (path, "up", true, false);
+        }
+
+        /*
+         * Also rebuilds images declared with build: sections, so
+         * Dockerfile and build context changes reach the containers.
+         */
+        public static bool composeRebuild (string path) {
+            return ComposeService.runComposeCommand (path, "up", true, true);
+        }
+
+        /*
+         * Removes the project's containers and networks, along with
+         * services dropped from the file, then starts it again.
+         */
+        public static bool composeTeardown (string path) {
+            if (!ComposeService.runComposeCommand (path, "down", false, false)) {
+                return false;
+            }
+            return ComposeService.composeUp (path);
         }
 
         public static bool startContainer (string name) {

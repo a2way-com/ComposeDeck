@@ -4,7 +4,7 @@ Conventions for contributors and AI agents working on ComposeDeck. User-facing d
 
 ## Project
 
-ComposeDeck is a GTK4/libadwaita app for managing Docker Compose projects on Podman or Docker. It discovers compose projects in a configurable folder (default `~/Apps`), reads service state from the engine's Docker-compatible API, and provides start/stop/restart, logs, ports, orphan cleanup, web-app shortcuts, and per-project `.env` editing.
+ComposeDeck is a GTK4/libadwaita app for managing Docker Compose projects on Podman or Docker. It discovers compose projects in a configurable folder (default `~/Apps`), reads service state from the engine's Docker-compatible API, and provides start/stop/restart, full restart (recreate, rebuild, or tear down and start), logs, ports, orphan cleanup, web-app shortcuts, and per-project `.env` editing.
 
 ## Architecture
 

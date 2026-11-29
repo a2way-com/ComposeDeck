@@ -51,6 +51,16 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.4.0" date="2026-11-29">
+      <description>
+        <p>Deeper restart options and more responsive engine handling.</p>
+        <ul>
+          <li>The Restart button is now a split button: restart running containers, recreate them from the compose file, rebuild images before recreating, or tear the project down and start it again.</li>
+          <li>Engine probing no longer blocks the interface, and a stale Podman or Docker socket is recovered automatically.</li>
+          <li>Edited .env files keep a trailing blank line, so a new variable does not inherit a trailing comment.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-11-27">
       <description>
         <p>Docker support, app-mode shortcuts, orphan cleanup, and environment editing.</p>

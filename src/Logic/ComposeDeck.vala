@@ -90,6 +90,11 @@ namespace Logic {
             bool reachable = ComposeService.ensureService();
             string? sock = reachable ? ComposeService.activeSocketPath() : null;
 
+            // One unfiltered container list serves every app; each app
+            // picks its own containers from the origin labels below.
+            bool queryOk = false;
+            var allContainers = ComposeService.listContainers (sock, out queryOk);
+
             try {
                 var handle = Dir.open(appsDir);
                 string? entry;
@@ -115,17 +120,15 @@ namespace Logic {
                     if (!hasCompose)
                         continue;
 
-                    bool anyRunning = false;
-                    bool queryOk = false;
-                    string projectName = ComposeDeck.composeProjectName (path);
-                    var services = ComposeService.listServicesOn (sock, projectName, out anyRunning, out queryOk);
                     if (!queryOk) failedPaths.insert (path, true);
 
-                    // Include services declared in the compose file but with
-                    // no container yet, so they can be surfaced and created.
-                    var declared = ComposeDeck.composeDeclaredServices (path);
+                    // Services declared in the compose files but with no
+                    // container yet, so they can be surfaced and created.
+                    var declared = ComposeDeck.scanServiceNames (path);
                     var declaredNames = new HashTable<string, bool> (str_hash, str_equal);
-                    foreach (var def in declared) declaredNames.insert (def.name, true);
+                    foreach (var name in declared) declaredNames.insert (name, true);
+
+                    var services = ComposeDeck.selectAppContainers (allContainers, path);
 
                     // Containers whose service is no longer in the compose
                     // file are orphans; keep them visible until removed.
@@ -141,9 +144,11 @@ namespace Logic {
 
                     var existingNames = new HashTable<string, bool> (str_hash, str_equal);
                     foreach (var svc in services) existingNames.insert (svc.name, true);
-                    foreach (var def in declared) {
-                        if (!existingNames.contains (def.name)) {
-                            services.append (def);
+                    foreach (var name in declared) {
+                        if (!existingNames.contains (name)) {
+                            var missing = new AppService (name, false);
+                            missing.statusText = "Not created";
+                            services.append (missing);
                         }
                     }
 
@@ -151,7 +156,19 @@ namespace Logic {
                     foreach (var svc in services) {
                         if (svc.running) runningCount++;
                     }
+                    bool anyRunning = runningCount > 0;
                     var app = new ComposeApp(entry, path, anyRunning);
+
+                    // The live project label when anything runs, the file
+                    // fallback for dormant apps.
+                    string projectName = "";
+                    foreach (var svc in services) {
+                        if (svc.projectLabel != "") {
+                            projectName = svc.projectLabel;
+                            break;
+                        }
+                    }
+                    if (projectName == "") projectName = ComposeDeck.composeProjectName (path);
                     app.projectName = projectName;
                     app.runningCount = runningCount;
                     app.serviceCount = (int) services.length();
@@ -165,11 +182,10 @@ namespace Logic {
 
                     // Reorder by compose file order; unknown services stay
                     // in the alphabetical fallback order.
-                    var declaredOrder = ComposeDeck.composeServiceOrder (path);
-                    if (declaredOrder.length() > 0) {
+                    if (declared.length() > 0) {
                         var ordered = new List<AppService> ();
                         var used = new HashTable<string, bool> (str_hash, str_equal);
-                        foreach (var name in declaredOrder) {
+                        foreach (var name in declared) {
                             foreach (var svc in app.services) {
                                 if (svc.name == name && !used.contains (name)) {
                                     ordered.append (svc);
@@ -259,18 +275,15 @@ namespace Logic {
         }
 
         /*
-         * Returns service names in the order they appear under the top-level
-         * "services:" key of the compose file.
+         * Service names in one compose file, in file order. Only the
+         * top-level `services:` keys are read; nothing is resolved.
          */
-        private static GLib.List<string> composeServiceOrder (string path) {
-            var order = new GLib.List<string> ();
-            string? filePath = ComposeDeck.composeFilePath (path);
-            if (filePath == null) return order;
-
+        private static GLib.List<string> scanFileServiceNames (string file) {
+            var names = new GLib.List<string> ();
             try {
                 uint8[] raw;
                 string etag;
-                File.new_for_path(filePath).load_contents (null, out raw, out etag);
+                File.new_for_path (file).load_contents (null, out raw, out etag);
                 string text = (string) raw;
                 bool inServices = false;
                 int serviceIndent = -1;
@@ -292,116 +305,114 @@ namespace Logic {
                     int colon = trimmed.index_of (":");
                     if (colon <= 0) continue;
                     string name = trimmed.substring (0, colon).strip ();
-                    if (name == "" || name.has_prefix ("#")) continue;
-                    order.append (name);
+                    if (name == "") continue;
+                    names.append (name);
                 }
             } catch (Error e) {
-                // Fall back to alphabetical order.
+                // Ignore; no names from this file.
             }
-            return order;
+            return names;
         }
 
         /*
-         * Replaces ${NAME} and ${NAME:-default} references in a compose
-         * value with entries from the app's .env file.
+         * Service names for one app in file order: the main compose
+         * file plus its includes, deduplicated. This is the only
+         * thing ComposeDeck still reads from compose files besides
+         * finding them; everything else comes from the engine.
          */
-        private static string resolveEnvReferences (string value, Logic.EnvDocument document) {
-            var result = new StringBuilder ();
-            int i = 0;
-            while (i < value.length) {
-                if (value[i] != '$' || i + 1 >= value.length) {
-                    result.append_c (value[i]);
-                    i++;
-                    continue;
-                }
-                if (value[i + 1] == '$') {
-                    result.append_c ('$');
-                    i += 2;
-                    continue;
-                }
-                if (value[i + 1] != '{') {
-                    result.append_c (value[i]);
-                    i++;
-                    continue;
-                }
-                int end = value.index_of ("}", i + 2);
-                if (end < 0) {
-                    result.append (value.substring (i));
-                    break;
-                }
-
-                string inner = value.substring (i + 2, end - i - 2);
-                string name = inner;
-                string fallback = "";
-                int separator = inner.index_of (":-");
-                if (separator >= 0) {
-                    name = inner.substring (0, separator);
-                    fallback = inner.substring (separator + 2);
-                }
-
-                var entry = document.entryFor (name);
-                if (entry != null) {
-                    result.append (entry.value);
-                } else {
-                    result.append (fallback);
-                }
-                i = end + 1;
-            }
-            return result.str;
-        }
-
-        /*
-         * Returns services declared under the top-level "services:" key,
-         * with their image. They represent containers that do not exist yet.
-         */
-        private static GLib.List<AppService> composeDeclaredServices (string path) {
-            var result = new GLib.List<AppService> ();
+        private static GLib.List<string> scanServiceNames (string path) {
+            var names = new GLib.List<string> ();
+            var seen = new HashTable<string, bool> (str_hash, str_equal);
             string? filePath = ComposeDeck.composeFilePath (path);
-            if (filePath == null) return result;
+            if (filePath == null) return names;
+            foreach (var file in ComposeDeck.composeModelFiles (path, filePath)) {
+                foreach (var name in ComposeDeck.scanFileServiceNames (file)) {
+                    if (seen.contains (name)) continue;
+                    seen.insert (name, true);
+                    names.append (name);
+                }
+            }
+            return names;
+        }
 
-            string? envError;
-            var envDocument = Logic.EnvDocument.load (
-                Logic.EnvDocument.envPath (path), out envError);
+        /*
+         * Whether an engine container belongs to one app directory:
+         * any of its compose files lives there, or it runs with that
+         * directory as its working directory.
+         */
+        private static bool originMatches (AppService svc, string path, string filePath) {
+            if (svc.workingDir != "" && svc.workingDir == path) return true;
+            if (svc.configFiles == "") return false;
+            foreach (var entry in svc.configFiles.split (",")) {
+                string file = entry.strip ();
+                if (file == "") continue;
+                if (file == filePath) return true;
+                if (GLib.Path.get_dirname (file) == path) return true;
+            }
+            return false;
+        }
 
+        /*
+         * Splits the engine's container list into one app's services.
+         * Origin labels decide; engines without them simply show
+         * their services as not created.
+         */
+        private static GLib.List<AppService> selectAppContainers (GLib.List<AppService> all, string path) {
+            var mine = new GLib.List<AppService> ();
+            string? filePath = ComposeDeck.composeFilePath (path);
+            if (filePath == null) return mine;
+            foreach (var svc in all) {
+                if (ComposeDeck.originMatches (svc, path, filePath)) mine.append (svc);
+            }
+            return mine;
+        }
+
+        /*
+         * The files the engines merge into one model for this app: the
+         * main compose file plus everything its top-level `include:`
+         * names. Relative paths resolve against the app directory,
+         * matching compose itself.
+         */
+        private static GLib.List<string> composeModelFiles (string path, string filePath) {
+            var files = new GLib.List<string> ();
+            files.append (filePath);
             try {
                 uint8[] raw;
                 string etag;
-                File.new_for_path(filePath).load_contents (null, out raw, out etag);
+                File.new_for_path (filePath).load_contents (null, out raw, out etag);
                 string text = (string) raw;
-                bool inServices = false;
-                int serviceIndent = -1;
-                AppService? current = null;
+                bool inInclude = false;
                 foreach (var line in text.split ("\n")) {
-                    string trimmed = line.strip ();
-                    if (trimmed == "" || trimmed.has_prefix ("#")) continue;
-
-                    int indent = 0;
-                    while (indent < line.length && line[indent] == ' ') indent++;
-
-                    if (!inServices) {
-                        if (line.has_prefix ("services:")) inServices = true;
+                    if (line.length == 0) continue;
+                    if (line[0] != ' ' && line[0] != '\t') {
+                        inInclude = (line == "include:");
                         continue;
                     }
-                    if (indent == 0) break;
-                    if (serviceIndent < 0) serviceIndent = indent;
-
-                    if (indent == serviceIndent) {
-                        int colon = trimmed.index_of (":");
-                        if (colon <= 0) continue;
-                        string name = trimmed.substring (0, colon).strip ();
-                        if (name == "") continue;
-                        current = new AppService (name, false);
-                        current.statusText = "Not created";
-                        result.append (current);
-                    } else if (current != null && indent > serviceIndent && trimmed.has_prefix ("image:")) {
-                        current.image = ComposeDeck.resolveEnvReferences (
-                            trimmed.substring (6).strip (), envDocument);
+                    if (!inInclude) continue;
+                    string trimmed = line.strip ();
+                    if (!trimmed.has_prefix ("-")) continue;
+                    string item = trimmed.substring (1).strip ();
+                    if (item.has_prefix ("path:")) {
+                        item = item.substring (5).strip ();
+                    }
+                    int comment = item.index_of (" #");
+                    if (comment >= 0) item = item.substring (0, comment).strip ();
+                    if (item.length >= 2 && item.has_prefix ("\"") && item.has_suffix ("\"")) {
+                        item = item.substring (1, item.length - 2);
+                    } else if (item.length >= 2 && item.has_prefix ("'") && item.has_suffix ("'")) {
+                        item = item.substring (1, item.length - 2);
+                    }
+                    if (item == "") continue;
+                    if (item.has_prefix ("/")) {
+                        files.append (item);
+                    } else {
+                        files.append (path + "/" + item);
                     }
                 }
             } catch (Error e) {
-                // Ignore; no declared services.
+                // The main file alone still identifies the model.
             }
-            return result;
+            return files;
         }
 
         /*
@@ -1195,28 +1206,33 @@ namespace Logic {
                 int removed = 0;
                 int orphanCount = 0;
 
-                var declared = ComposeDeck.composeDeclaredServices(app.path);
+                var declared = ComposeDeck.scanServiceNames (app.path);
                 var declaredNames = new HashTable<string, bool> (str_hash, str_equal);
-                foreach (var def in declared) declaredNames.insert(def.name, true);
+                foreach (var name in declared) declaredNames.insert (name, true);
 
-                // An empty declaration list means the compose file could not
-                // be parsed; never treat every container as an orphan then.
+                // An empty declaration list means the compose files could
+                // not be parsed; never treat every container as an orphan then.
                 string? queryError = null;
                 if (declared.length() > 0) {
-                    bool anyRunning = false;
-                    bool queryOk = false;
-                    var services = ComposeService.listServices(app.path, app.projectName, out anyRunning, out queryOk);
-                    if (!queryOk) {
+                    string? sock = ComposeService.activeSocketPath ();
+                    if (sock == null && !ComposeService.ensureService ()) {
                         queryError = "Could not query containers for %s".printf(app.name);
                     } else {
-                        foreach (var service in services) {
-                            if (service.containerName == "") continue;
-                            if (declaredNames.contains(service.name)) continue;
-                            orphanCount++;
-                            if (ComposeService.removeContainer(service.containerName)) {
-                                removed++;
-                            } else {
-                                failed.append(service.name);
+                        bool queryOk = false;
+                        var all = ComposeService.listContainers (ComposeService.activeSocketPath (), out queryOk);
+                        if (!queryOk) {
+                            queryError = "Could not query containers for %s".printf(app.name);
+                        } else {
+                            var services = ComposeDeck.selectAppContainers (all, app.path);
+                            foreach (var service in services) {
+                                if (service.containerName == "") continue;
+                                if (declaredNames.contains(service.name)) continue;
+                                orphanCount++;
+                                if (ComposeService.removeContainer(service.containerName)) {
+                                    removed++;
+                                } else {
+                                    failed.append(service.name);
+                                }
                             }
                         }
                     }

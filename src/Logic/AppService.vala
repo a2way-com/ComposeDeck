@@ -11,6 +11,9 @@ namespace Logic {
         public string image { get; set; }
         public string statusText { get; set; }
         public string healthStatus { get; set; }
+        public string projectLabel { get; set; }
+        public string configFiles { get; set; }
+        public string workingDir { get; set; }
         public bool running { get; set; }
         public bool orphan { get; set; }
         public GLib.List<AppPort> ports = new GLib.List<AppPort>();
@@ -21,6 +24,9 @@ namespace Logic {
             this.image = "";
             this.statusText = "";
             this.healthStatus = "";
+            this.projectLabel = "";
+            this.configFiles = "";
+            this.workingDir = "";
             this.running = running;
             this.orphan = false;
         }

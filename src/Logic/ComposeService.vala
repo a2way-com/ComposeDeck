@@ -403,24 +403,14 @@ namespace Logic {
         }
 
         /*
-         * Lists a project's containers. ok is false when the engine could
-         * not be queried, so callers can keep their last known state
-         * instead of reporting every container as stopped.
+         * Lists every container on the engine, with the compose origin
+         * labels each one carries. Callers group the records by app
+         * themselves, so one query serves the whole refresh. ok is
+         * false when the engine could not be queried, so callers can
+         * keep their last known state instead of reporting every
+         * container as stopped.
          */
-        public static GLib.List<AppService> listServices (string path, string projectName, out bool anyRunning, out bool ok) {
-            anyRunning = false;
-            ok = false;
-            if (!ComposeService.ensureService()) return new GLib.List<AppService>();
-            return ComposeService.listServicesOn(ComposeService.activeSocketPath(), projectName, out anyRunning, out ok);
-        }
-
-        /*
-         * Lists a project's containers over an already detected socket.
-         * Callers that query several projects use this to probe the engine
-         * only once per refresh.
-         */
-        public static GLib.List<AppService> listServicesOn (string? sock, string projectName, out bool anyRunning, out bool ok) {
-            anyRunning = false;
+        public static GLib.List<AppService> listContainers (string? sock, out bool ok) {
             ok = false;
             var result = new GLib.List<AppService>();
             if (sock == null) return result;
@@ -434,9 +424,7 @@ namespace Logic {
             bool received = false;
             var response = new GLib.ByteArray();
             try {
-                string filter = "{\"label\":[\"com.docker.compose.project=" + projectName + "\"]}";
-                string encoded = GLib.Uri.escape_string(filter);
-                string request = "GET /containers/json?all=true&filters=" + encoded + " HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+                string request = "GET /containers/json?all=true HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n";
                 socket.send(request.data, null);
                 received = ComposeService.readAll(socket, response);
             } catch (Error e) {
@@ -469,14 +457,27 @@ namespace Logic {
                     if (obj == null) continue;
                     string state = obj.get_string_member("State");
                     bool running = (state == "running");
-                    if (running) anyRunning = true;
 
-                    string svcName = projectName;
+                    string svcName = "";
                     string containerName = "";
+                    string projectLabel = "";
+                    string configFiles = "";
+                    string workingDir = "";
                     if (obj.has_member("Labels")) {
                         var labels = obj.get_object_member("Labels");
-                        if (labels != null && labels.has_member("com.docker.compose.service")) {
-                            svcName = labels.get_string_member("com.docker.compose.service");
+                        if (labels != null) {
+                            if (labels.has_member("com.docker.compose.service")) {
+                                svcName = labels.get_string_member("com.docker.compose.service");
+                            }
+                            if (labels.has_member("com.docker.compose.project")) {
+                                projectLabel = labels.get_string_member("com.docker.compose.project");
+                            }
+                            if (labels.has_member("com.docker.compose.project.config_files")) {
+                                configFiles = labels.get_string_member("com.docker.compose.project.config_files");
+                            }
+                            if (labels.has_member("com.docker.compose.project.working_dir")) {
+                                workingDir = labels.get_string_member("com.docker.compose.project.working_dir");
+                            }
                         }
                     }
                     if (obj.has_member("Names")) {
@@ -487,7 +488,7 @@ namespace Logic {
                                 string bare = nm;
                                 while (bare.has_prefix("/")) bare = bare.substring(1);
                                 containerName = bare;
-                                if (svcName == projectName && bare.index_of("/") < 0 && bare != "") {
+                                if (svcName == "" && bare.index_of("/") < 0 && bare != "") {
                                     svcName = bare;
                                 }
                             }
@@ -517,6 +518,9 @@ namespace Logic {
 
                     var service = new AppService(svcName, running);
                     service.containerName = containerName;
+                    service.projectLabel = projectLabel;
+                    service.configFiles = configFiles;
+                    service.workingDir = workingDir;
                     service.image = image;
                     service.statusText = status;
 
@@ -553,13 +557,6 @@ namespace Logic {
             } catch (Error e) {
                 return result;
             }
-        }
-
-        public static bool isRunning (string path, string projectName) {
-            bool anyRunning = false;
-            bool ok = false;
-            ComposeService.listServices(path, projectName, out anyRunning, out ok);
-            return ok && anyRunning;
         }
 
         /*

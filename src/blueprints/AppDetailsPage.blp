@@ -170,6 +170,28 @@ template $AppDetailsPage: Gtk.Box {
           };
         }
 
+        Gtk.Button allocateButton {
+          hexpand: false;
+          valign: center;
+          css-classes: ["flat"];
+          tooltip-text: "Assign free host ports to this app's PORT_ variables";
+          margin-top: 6;
+          margin-bottom: 6;
+          child: Gtk.Box {
+            orientation: horizontal;
+            spacing: 6;
+            halign: center;
+            valign: center;
+            Gtk.Image {
+              icon-name: "network-wired-symbolic";
+              pixel-size: 16;
+            }
+            Gtk.Label {
+              label: "Allocate ports";
+            }
+          };
+        }
+
         Adw.Spinner actionSpinner {
           hexpand: false;
           halign: end;

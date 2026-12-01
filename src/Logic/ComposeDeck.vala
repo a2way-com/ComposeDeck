@@ -1289,6 +1289,237 @@ namespace Logic {
             }, false);
         }
 
+        /*
+         * Host-port variables every ComposeDeck-managed app uses. The
+         * prefix lets the allocator find them without knowing the app.
+         */
+        private const string PORT_PREFIX = "PORT_";
+
+        /*
+         * A stripped decimal port number, or 0 when the value is not
+         * a usable TCP port.
+         */
+        private static int parsePort (string value) {
+            string text = value.strip ();
+            if (text == "" || text.length > 5) return 0;
+            for (int i = 0; i < text.length; i++) {
+                if (text[i] < '0' || text[i] > '9') return 0;
+            }
+            int port = int.parse (text);
+            return (port > 0 && port <= 65535) ? port : 0;
+        }
+
+        /*
+         * The first free host port at or above the desired one. The
+         * convention of defaulting host ports to their container port
+         * makes this try the container port first on a fresh install.
+         */
+        private static string findFreePort (int desired, HashTable<string, bool> taken) {
+            for (int port = desired; port <= 65535 && port < desired + 1000; port++) {
+                string text = port.to_string ();
+                if (taken.contains (text)) continue;
+                if (ComposeService.tcpPortOpen ((uint) port)) continue;
+                return text;
+            }
+            return "";
+        }
+
+        /*
+         * Whether this app declares any host-port variables, in .env or
+         * in .env.example. Drives the Allocate ports button.
+         */
+        public static bool appHasPortVars (ComposeApp app) {
+            string? error;
+            var document = Logic.EnvDocument.load (Logic.EnvDocument.envPath (app.path), out error);
+            foreach (var line in document.entries ()) {
+                if (line.key.has_prefix (ComposeDeck.PORT_PREFIX)) return true;
+            }
+            var example = Logic.EnvDocument.load (app.path + "/.env.example", out error);
+            foreach (var line in example.entries ()) {
+                if (line.key.has_prefix (ComposeDeck.PORT_PREFIX)) return true;
+            }
+            return false;
+        }
+
+        /*
+         * Assigns free host ports to this app's PORT_ variables and
+         * recreates running containers so the bindings apply. The
+         * current value wins when free; otherwise the scan moves up
+         * from it. Ports the app itself already publishes are treated
+         * as its own and kept.
+         */
+        public static void allocateAppPorts (ComposeApp app) {
+            if (ComposeDeck.state.actionInProgress) return;
+            ComposeDeck.beginAppAction();
+
+            int64 startedAt = GLib.get_monotonic_time();
+            GLib.Thread.create<int> (() => {
+                string? error = null;
+                string? success = null;
+
+                // Ports claimed elsewhere: other apps' .env values and
+                // the ports their containers still claim. Stopped
+                // containers count too: they can be restarted later.
+                var taken = new HashTable<string, bool> (str_hash, str_equal);
+                foreach (var other in ComposeDeck.state.apps) {
+                    if (other.path == app.path) continue;
+                    string? loadError;
+                    var otherEnv = Logic.EnvDocument.load (Logic.EnvDocument.envPath (other.path), out loadError);
+                    foreach (var line in otherEnv.entries ()) {
+                        if (line.key.has_prefix (ComposeDeck.PORT_PREFIX) && ComposeDeck.parsePort (line.value) > 0) {
+                            taken.insert (line.value.strip (), true);
+                        }
+                    }
+                    foreach (var svc in other.services) {
+                        foreach (var published in svc.ports) {
+                            if (published.publicPort > 0) {
+                                taken.insert (published.publicPort.to_string (), true);
+                            }
+                        }
+                    }
+                }
+
+                // Desired values: .env first, .env.example defaults after.
+                var keys = new GLib.List<string> ();
+                var seen = new HashTable<string, bool> (str_hash, str_equal);
+                string? envError;
+                var document = Logic.EnvDocument.load (Logic.EnvDocument.envPath (app.path), out envError);
+                if (envError != null) {
+                    error = "Could not read .env: %s".printf (envError);
+                    ComposeDeck.finishAppAction (startedAt, error, null);
+                    return 0;
+                }
+                foreach (var line in document.entries ()) {
+                    if (line.key.has_prefix (ComposeDeck.PORT_PREFIX) && !seen.contains (line.key)) {
+                        seen.insert (line.key, true);
+                        keys.append (line.key);
+                    }
+                }
+                string? exampleError;
+                var example = Logic.EnvDocument.load (app.path + "/.env.example", out exampleError);
+                var exampleDefaults = new HashTable<string, string> (str_hash, str_equal);
+                foreach (var line in example.entries ()) {
+                    if (!line.key.has_prefix (ComposeDeck.PORT_PREFIX)) continue;
+                    if (ComposeDeck.parsePort (line.value) > 0) {
+                        exampleDefaults.insert (line.key, line.value.strip ());
+                    }
+                    if (!seen.contains (line.key)) {
+                        seen.insert (line.key, true);
+                        keys.append (line.key);
+                    }
+                }
+
+                if (keys.length () == 0) {
+                    ComposeDeck.finishAppAction (startedAt, null, "No PORT_ variables to allocate.");
+                    return 0;
+                }
+
+                // This app's own live ports are exempt: recreating the
+                // app replaces these containers, so they are not
+                // conflicts. Stopped containers hold nothing and must
+                // not block a move — including this app's own corpse
+                // from a failed start.
+                var ownLive = new HashTable<string, bool> (str_hash, str_equal);
+                foreach (var svc in app.services) {
+                    if (!svc.running) continue;
+                    foreach (var published in svc.ports) {
+                        if (published.publicPort > 0) {
+                            ownLive.insert (published.publicPort.to_string (), true);
+                        }
+                    }
+                }
+
+                var assigned = new GLib.List<string> ();
+                bool changed = false;
+                foreach (var key in keys) {
+                    string desired = "";
+                    var existing = document.entryFor (key);
+                    if (existing != null && ComposeDeck.parsePort (existing.value) > 0) {
+                        desired = existing.value.strip ();
+                    } else {
+                        string? fallback = exampleDefaults.lookup (key);
+                        if (fallback == null) continue;
+                        desired = fallback;
+                    }
+                    string final = desired;
+                    if (!ownLive.contains (desired) &&
+                        (taken.contains (desired) || ComposeService.tcpPortOpen ((uint) int.parse (desired)))) {
+                        final = ComposeDeck.findFreePort (int.parse (desired), taken);
+                        if (final == "") {
+                            error = "No free port found for %s.".printf (key);
+                            break;
+                        }
+                    }
+                    taken.insert (final, true);
+                    if (existing != null) {
+                        if (existing.value.strip () != final) {
+                            existing.value = final;
+                            existing.dirty = true;
+                            changed = true;
+                            assigned.append ("%s=%s".printf (key, final));
+                        }
+                    } else {
+                        document.appendEntry (key, final);
+                        changed = true;
+                        assigned.append ("%s=%s".printf (key, final));
+                    }
+                }
+                if (error != null) {
+                    ComposeDeck.finishAppAction (startedAt, error, null);
+                    return 0;
+                }
+
+                if (changed && !ComposeDeck.saveEnvDocument (app, document)) {
+                    ComposeDeck.finishAppAction (startedAt, ComposeDeck.state.actionError, null);
+                    return 0;
+                }
+
+                // Dormant apps may still own containers baked with the old
+                // bindings; Start would revive those instead of creating
+                // fresh ones, so remove them now. Volumes are untouched.
+                bool cleaned = false;
+                if (changed && !app.running) {
+                    var stale = new List<string> ();
+                    foreach (var svc in app.services) {
+                        if (svc.containerName == "") continue;
+                        if (ComposeService.removeContainer (svc.containerName)) {
+                            cleaned = true;
+                        } else {
+                            stale.append (svc.name);
+                        }
+                    }
+                    if (stale.length () > 0) {
+                        var names = new StringBuilder ();
+                        foreach (var name in stale) {
+                            if (names.len > 0) names.append (", ");
+                            names.append (name);
+                        }
+                        error = "Allocated ports but could not remove old containers: %s.".printf (names.str);
+                    }
+                }
+                if (error == null && changed && app.running && !ComposeService.composeRecreate (app.path)) {
+                    error = "Allocated ports but failed to recreate %s.".printf (app.name);
+                } else if (error == null && changed) {
+                    var summary = new StringBuilder ();
+                    foreach (var assignment in assigned) {
+                        if (summary.len > 0) summary.append (", ");
+                        summary.append (assignment);
+                    }
+                    if (app.running) {
+                        success = "Allocated ports and recreated %s: %s.".printf (app.name, summary.str);
+                    } else if (cleaned) {
+                        success = "Allocated ports for %s: %s. Old containers removed; applies on next start.".printf (app.name, summary.str);
+                    } else {
+                        success = "Allocated ports for %s: %s. Applies on next start.".printf (app.name, summary.str);
+                    }
+                } else if (error == null) {
+                    success = "All ports for %s are already free.".printf (app.name);
+                }
+                ComposeDeck.finishAppAction (startedAt, error, success);
+                return 0;
+            }, false);
+        }
+
         public static void startAllApps () {
             if (ComposeDeck.state.actionInProgress) return;
             ComposeDeck.beginAppAction();

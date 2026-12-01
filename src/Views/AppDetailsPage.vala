@@ -26,6 +26,7 @@ namespace Views {
         [GtkChild] private unowned Gtk.Button stopButton;
         [GtkChild] private unowned Adw.SplitButton restartButton;
         [GtkChild] private unowned Gtk.Button orphanButton;
+        [GtkChild] private unowned Gtk.Button allocateButton;
         [GtkChild] private unowned Adw.Spinner actionSpinner;
         [GtkChild] private unowned Gtk.Label shortcutsHeading;
         [GtkChild] private unowned Adw.PreferencesGroup shortcutsGroup;
@@ -49,6 +50,7 @@ namespace Views {
             this.stopButton.clicked.connect(this.onStopAppClicked);
             this.restartButton.clicked.connect(this.onRestartAppClicked);
             this.orphanButton.clicked.connect(this.onRemoveOrphansClicked);
+            this.allocateButton.clicked.connect(this.onAllocatePortsClicked);
             this.retryButton.clicked.connect(this.onRetryClicked);
 
             this.setupRestartActions ();
@@ -111,6 +113,7 @@ namespace Views {
             this.stopButton.set_visible(!busy && selected.running);
             this.restartButton.set_visible(!busy && selected.running);
             this.orphanButton.set_visible(!busy && selected.orphanCount > 0);
+            this.allocateButton.set_visible(!busy && Logic.ComposeDeck.appHasPortVars(selected));
 
             if (busy) {
                 this.actionSpinner.set_visible(true);
@@ -343,6 +346,12 @@ namespace Views {
             var selected = this.state.selectedApp;
             if (selected == null) return;
             Logic.ComposeDeck.teardownApp (selected);
+        }
+
+        private void onAllocatePortsClicked () {
+            var selected = this.state.selectedApp;
+            if (selected == null) return;
+            Logic.ComposeDeck.allocateAppPorts (selected);
         }
 
         private void onRemoveOrphansClicked () {

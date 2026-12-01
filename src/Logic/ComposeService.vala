@@ -820,6 +820,32 @@ namespace Logic {
             return ComposeService.runCompose (fallback) == 0;
         }
 
+        /*
+         * Whether something on this host answers TCP on the loopback
+         * interface for the given port. Compose apps publish there or
+         * on all interfaces, both of which answer loopback connects.
+         */
+        public static bool tcpPortOpen (uint port) {
+            if (port == 0 || port > 65535) return false;
+            try {
+                var target = new GLib.InetSocketAddress (
+                    new GLib.InetAddress.loopback (GLib.SocketFamily.IPV4), (uint16) port);
+                var socket = new GLib.Socket (
+                    GLib.SocketFamily.IPV4, GLib.SocketType.STREAM, GLib.SocketProtocol.TCP);
+                socket.set_timeout (2);
+                bool connected = socket.connect (target, null);
+                try {
+                    socket.close ();
+                } catch (Error e) {
+                    // Already closed.
+                }
+                return connected;
+            } catch (Error e) {
+                // Refused or unreachable: treat as free.
+                return false;
+            }
+        }
+
         public static bool composeUp (string path) {
             return ComposeService.runComposeCommand (path, "up", false, false);
         }

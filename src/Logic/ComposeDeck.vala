@@ -439,6 +439,44 @@ namespace Logic {
             return "composedeck-%s-%u.desktop".printf(ComposeDeck.shortcutSlug(appName), port);
         }
 
+        /*
+         * A bundled icon to prefill the shortcut dialog: well-known
+         * filenames inside the app folder, most specific first —
+         * icon-<service>-<port>, then icon-<service>, then plain
+         * icon, each preferring SVG over PNG. The container port is
+         * the stable number the app author knows, so the match
+         * survives host-port reallocation.
+         */
+        public static string probeAppIcon (string appPath, string service, int containerPort) {
+            string[] candidates;
+            if (service != "" && containerPort > 0) {
+                candidates = {
+                    "icon-%s-%d.svg".printf (service, containerPort),
+                    "icon-%s-%d.png".printf (service, containerPort),
+                    "icon-%s.svg".printf (service),
+                    "icon-%s.png".printf (service),
+                    "icon.svg",
+                    "icon.png"
+                };
+            } else if (service != "") {
+                candidates = {
+                    "icon-%s.svg".printf (service),
+                    "icon-%s.png".printf (service),
+                    "icon.svg",
+                    "icon.png"
+                };
+            } else {
+                candidates = { "icon.svg", "icon.png" };
+            }
+            foreach (var file in candidates) {
+                string candidate = appPath + "/" + file;
+                if (File.new_for_path (candidate).query_exists ()) {
+                    return candidate;
+                }
+            }
+            return "";
+        }
+
         private static bool isPortText (string text) {
             if (text == "") return false;
             for (int i = 0; i < text.length; i++) {

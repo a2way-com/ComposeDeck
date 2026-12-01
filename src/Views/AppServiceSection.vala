@@ -224,7 +224,7 @@ namespace Views {
                     shortcutButton.set_valign (Gtk.Align.CENTER);
                     shortcutButton.set_css_classes (new string[] { "flat" });
                     shortcutButton.clicked.connect (() => {
-                        var dialog = new ShortcutEditor (this.app.name, publicPort, this.parentWindow);
+                        var dialog = new ShortcutEditor (this.app.name, publicPort, this.parentWindow, "", "", Logic.ComposeDeck.probeAppIcon (this.app.path, this.service.name, port.privatePort), false);
                         dialog.present ();
                     });
                     actionsBox.append (shortcutButton);

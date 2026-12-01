@@ -615,6 +615,40 @@ namespace Logic {
         }
 
         /*
+         * Whether any managed shortcut already uses this display name.
+         * Names stay free-form, but sharing one also shares the GNOME
+         * Web profile behind it.
+         */
+        public static bool shortcutNameUsed (string name, string excludePath) {
+            if (name == "") return false;
+            string dirPath = Environment.get_home_dir () + "/.local/share/applications";
+            try {
+                var handle = Dir.open (dirPath);
+                string? entry;
+                while ((entry = handle.read_name ()) != null) {
+                    if (!entry.has_prefix ("composedeck-") || !entry.has_suffix (".desktop")) continue;
+                    string path = dirPath + "/" + entry;
+                    if (path == excludePath) continue;
+                    uint8[] raw;
+                    string etag;
+                    try {
+                        File.new_for_path (path).load_contents (null, out raw, out etag);
+                    } catch (Error e) {
+                        continue;
+                    }
+                    foreach (var line in ((string) raw).split ("\n")) {
+                        if (line.has_prefix ("Name=") && line.substring (5).strip () == name) {
+                            return true;
+                        }
+                    }
+                }
+            } catch (Error e) {
+                // Treat as unused.
+            }
+            return false;
+        }
+
+        /*
          * Whether another managed shortcut still uses the same web app name.
          */
         public static bool webAppProfileShared (string name, string excludePath) {

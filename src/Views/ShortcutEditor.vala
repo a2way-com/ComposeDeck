@@ -34,7 +34,7 @@ namespace Views {
                 Logic.ComposeDeck.portShortcutFileName(appName, port);
         }
 
-        public ShortcutEditor (string appName, uint port, Gtk.Window? parentWindow = null) {
+        public ShortcutEditor (string appName, uint port, Gtk.Window? parentWindow = null, string suggestedName = "", string suggestedUrl = "", string suggestedIcon = "", bool suggestedOwnBrowser = false) {
             this.appName = appName;
             this.port = port;
 
@@ -70,6 +70,26 @@ namespace Views {
                 }
             }
 
+            string resetName = defaultName;
+            string resetUrl = defaultUrl;
+            string resetIcon = defaultIcon;
+            bool resetOwnBrowser = false;
+            if (!exists && (suggestedName != "" || suggestedUrl != "" || suggestedIcon != "" || suggestedOwnBrowser)) {
+                if (suggestedName != "") {
+                    name = suggestedName;
+                    if (Logic.ComposeDeck.shortcutNameUsed (name, this.portShortcutPath ())) {
+                        name = "%s — %s".printf (name, this.appName);
+                    }
+                }
+                if (suggestedUrl != "") url = suggestedUrl;
+                if (suggestedIcon != "") icon = suggestedIcon;
+                ownBrowser = suggestedOwnBrowser;
+                resetName = name;
+                resetUrl = url;
+                resetIcon = icon;
+                resetOwnBrowser = ownBrowser;
+            }
+
             this.set_transient_for(parentWindow);
             this.set_heading(exists ? "Shortcut options" : "Add shortcut");
 
@@ -88,10 +108,10 @@ namespace Views {
             }
 
             this.defaultsButton.clicked.connect(() => {
-                this.nameEntry.set_text(defaultName);
-                this.urlEntry.set_text(defaultUrl);
-                this.iconEntry.set_text(defaultIcon);
-                this.ownBrowserCheck.set_active(false);
+                this.nameEntry.set_text(resetName);
+                this.urlEntry.set_text(resetUrl);
+                this.iconEntry.set_text(resetIcon);
+                this.ownBrowserCheck.set_active(resetOwnBrowser);
             });
 
             this.add_response("cancel", "Cancel");

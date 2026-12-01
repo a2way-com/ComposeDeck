@@ -160,10 +160,6 @@ namespace Views {
             this.shortcutRows = new List<Adw.PreferencesRow>();
 
             var shortcuts = Logic.ComposeDeck.listAppShortcuts(app);
-            bool hasShortcuts = shortcuts.length() > 0;
-            this.shortcutsHeading.set_visible(hasShortcuts);
-            this.shortcutsGroup.set_visible(hasShortcuts);
-
             foreach (var shortcut in shortcuts) {
                 var row = new Views.ShortcutRow(shortcut);
                 row.change_requested.connect(() => {
@@ -174,6 +170,37 @@ namespace Views {
                 this.shortcutsGroup.add(row);
                 this.shortcutRows.append(row);
             }
+
+            bool hasSuggestions = false;
+            foreach (var suggestion in Logic.PackedShortcut.loadFor (app.path)) {
+                uint publicPort = suggestion.resolvePublicPort (app);
+                if (publicPort == 0) continue;
+                if (Views.ShortcutEditor.exists (app.name, publicPort)) continue;
+
+                string title = suggestion.name;
+                if (title == "") title = "%s — localhost:%u".printf (app.name, publicPort);
+                string url = suggestion.buildUrl (publicPort);
+                string icon = suggestion.resolveIcon (app.path);
+                bool ownBrowser = suggestion.ownBrowser;
+
+                var row = new Adw.ActionRow ();
+                row.set_title (title);
+                row.set_subtitle (url);
+                var addButton = new Gtk.Button.with_label ("Add");
+                addButton.set_valign (Gtk.Align.CENTER);
+                addButton.clicked.connect (() => {
+                    var dialog = new Views.ShortcutEditor (app.name, publicPort, this.get_toplevel_window (), title, url, icon, ownBrowser);
+                    dialog.present ();
+                });
+                row.add_suffix (addButton);
+                this.shortcutsGroup.add (row);
+                this.shortcutRows.append (row);
+                hasSuggestions = true;
+            }
+
+            bool visible = shortcuts.length() > 0 || hasSuggestions;
+            this.shortcutsHeading.set_visible(visible);
+            this.shortcutsGroup.set_visible(visible);
         }
 
         /*

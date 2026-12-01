@@ -51,6 +51,16 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.5.0" date="2026-12-01">
+      <description>
+        <p>Engine-first app matching, automatic port allocation, and smarter shortcut icons.</p>
+        <ul>
+          <li>Apps are matched to their containers through the engine's origin labels, so orphans mean the same as in Podman and Docker.</li>
+          <li>Allocate ports assigns free host ports to PORT_ variables, writes .env, and recreates running containers to apply the bindings.</li>
+          <li>The shortcut dialog suggests the app's icon automatically, preferring per-service and per-port icon files.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-11-29">
       <description>
         <p>Deeper restart options and more responsive engine handling.</p>

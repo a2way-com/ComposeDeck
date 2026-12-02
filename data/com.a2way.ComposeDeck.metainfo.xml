@@ -22,7 +22,7 @@
       <li>Editing of each project's .env variables, with credential-like values masked</li>
       <li>Search, filters, and pinned projects</li>
     </ul>
-    <p>ComposeDeck talks directly to the Podman or Docker API socket and does not require a separate Compose binary.</p>
+    <p>ComposeDeck reads state through the Podman or Docker API socket and runs the host's compose binary for lifecycle actions.</p>
   </description>
 
   <launchable type="desktop-id">com.a2way.ComposeDeck.desktop</launchable>
@@ -51,6 +51,17 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.6.0" date="2026-12-02">
+      <description>
+        <p>First Start works for new apps, failures explain themselves, and bind-mounted files stay owned by you.</p>
+        <ul>
+          <li>Compose runs from the app directory so relative volumes and .env resolve correctly, and never-created services are brought up by every start and restart action.</li>
+          <li>Failure toasts name the engine's own reason, with full compose output in the log; port allocation reads only .env.</li>
+          <li>New Settings group for the short-name registry fallback used when Podman refuses an unqualified image name without a terminal.</li>
+          <li>On Podman, containers run with a scoped keep-id mapping so files created in bind-mounted project folders stay owned by the invoking user.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.5.0" date="2026-12-01">
       <description>
         <p>Engine-first app matching, automatic port allocation, and smarter shortcut icons.</p>

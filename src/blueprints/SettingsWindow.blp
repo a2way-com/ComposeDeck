@@ -52,6 +52,20 @@ template $SettingsWindow: Adw.PreferencesWindow {
     }
 
     Adw.PreferencesGroup {
+      title: "Image registry fallback";
+      description: "Used only when Podman refuses a short image name without a terminal. ComposeDeck never edits the host policy.";
+
+      Adw.ComboRow fallbackRow {
+        title: "Fallback registry";
+        subtitle: "Search registry for unqualified image names";
+      }
+
+      Adw.EntryRow fallbackCustomRow {
+        title: "Custom registry";
+      }
+    }
+
+    Adw.PreferencesGroup {
       title: "Scanning";
 
       Adw.ComboRow intervalRow {

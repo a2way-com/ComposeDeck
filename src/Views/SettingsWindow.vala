@@ -15,12 +15,15 @@ namespace Views {
         [GtkChild] private unowned Gtk.Button resetButton;
         [GtkChild] private unowned Adw.ComboRow intervalRow;
         [GtkChild] private unowned Adw.ComboRow engineRow;
+        [GtkChild] private unowned Adw.ComboRow fallbackRow;
+        [GtkChild] private unowned Adw.EntryRow fallbackCustomRow;
         [GtkChild] private unowned Adw.SwitchRow pinnedRow;
         [GtkChild] private unowned Adw.ComboRow browserRow;
 
         private Logic.State state;
         private int[] intervalValues = { 5, 10, 30, 60 };
         private string[] engineValues = { "auto", "podman", "docker" };
+        private string[] fallbackValues = { "docker.io", "quay.io", "ghcr.io", "custom", "" };
 
         public SettingsWindow (Gtk.Window? parentWindow) {
             this.state = Logic.Application.getState();
@@ -35,6 +38,7 @@ namespace Views {
             this.resetButton.clicked.connect (this.onResetClicked);
 
             this.setupEngineRow ();
+            this.setupFallbackRow ();
 
             this.intervalRow.set_model (new Gtk.StringList (new string[] {
                 "5 seconds", "10 seconds", "30 seconds", "60 seconds"
@@ -85,6 +89,65 @@ namespace Views {
                     Logic.ComposeDeck.setContainerEngine (this.engineValues[index]);
                 }
             });
+        }
+
+        private void setupFallbackRow () {
+            this.fallbackRow.set_model (new Gtk.StringList (new string[] {
+                "Docker Hub (docker.io)", "Quay.io", "GitHub (ghcr.io)", "Custom…", "Off"
+            }));
+
+            string current = this.state.shortNameFallback;
+            int selected = 0;
+            for (int i = 0; i < 3; i++) {
+                if (this.fallbackValues[i] == current) selected = i;
+            }
+            if (current == "") {
+                selected = 4;
+            } else if (selected == 0 && current != "docker.io") {
+                selected = 3;
+            }
+            if (this.state.shortNameFallbackCustom != "") {
+                this.fallbackCustomRow.set_text (this.state.shortNameFallbackCustom);
+            } else if (selected == 3) {
+                this.fallbackCustomRow.set_text (current);
+            }
+            this.fallbackCustomRow.set_visible (selected == 3);
+            this.fallbackRow.set_selected ((uint) selected);
+
+            this.fallbackRow.notify["selected"].connect (() => {
+                int index = (int) this.fallbackRow.get_selected ();
+                if (index < 0 || index >= this.fallbackValues.length) return;
+                bool custom = this.fallbackValues[index] == "custom";
+                this.fallbackCustomRow.set_visible (custom);
+                if (!custom) {
+                    this.fallbackCustomRow.remove_css_class ("error");
+                    Logic.ComposeDeck.setShortNameFallback (this.fallbackValues[index]);
+                } else {
+                    this.applyCustomFallback ();
+                }
+            });
+            this.fallbackCustomRow.notify["text"].connect (() => {
+                if ((int) this.fallbackRow.get_selected () == 3) {
+                    this.applyCustomFallback ();
+                }
+            });
+        }
+
+        /*
+         * Applies the custom registry entry when it names a valid
+         * registry host; otherwise marks the row so the invalid value
+         * is never saved or used.
+         */
+        private void applyCustomFallback () {
+            string text = this.fallbackCustomRow.get_text ().strip ().down ();
+            this.state.shortNameFallbackCustom = this.fallbackCustomRow.get_text ();
+            if (Logic.ComposeService.isRegistryHost (text)) {
+                this.fallbackCustomRow.remove_css_class ("error");
+                Logic.ComposeDeck.setShortNameFallback (text);
+            } else {
+                this.fallbackCustomRow.add_css_class ("error");
+                this.state.saveSettings ();
+            }
         }
 
         private void setupBrowserRow () {

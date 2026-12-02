@@ -12,6 +12,8 @@ namespace Logic {
         public int64 lastUpdated = 0;
         public string appsDir { get; set; }
         public string containerEngine = "auto";
+        public string shortNameFallback = "docker.io";
+        public string shortNameFallbackCustom = "";
         public int refreshInterval = 10;
         public bool pinnedFirst = true;
         public int windowWidth = 1000;
@@ -123,6 +125,15 @@ namespace Logic {
                         this.containerEngine = engine;
                     }
                 }
+                if (obj != null && obj.has_member("shortNameFallback")) {
+                    string fallback = obj.get_string_member("shortNameFallback").strip ().down ();
+                    if (fallback == "" || ComposeService.isRegistryHost (fallback)) {
+                        this.shortNameFallback = fallback;
+                    }
+                }
+                if (obj != null && obj.has_member("shortNameFallbackCustom")) {
+                    this.shortNameFallbackCustom = obj.get_string_member("shortNameFallbackCustom");
+                }
                 if (obj != null && obj.has_member("pinned")) {
                     var pinnedArray = obj.get_array_member("pinned");
                     for (int i = 0; i < pinnedArray.get_length(); i++) {
@@ -151,6 +162,10 @@ namespace Logic {
             builder.add_string_value(this.webAppBrowser);
             builder.set_member_name("containerEngine");
             builder.add_string_value(this.containerEngine);
+            builder.set_member_name("shortNameFallback");
+            builder.add_string_value(this.shortNameFallback);
+            builder.set_member_name("shortNameFallbackCustom");
+            builder.add_string_value(this.shortNameFallbackCustom);
             builder.set_member_name("pinned");
             builder.begin_array();
             foreach (var pinned in this.pinnedApps) {

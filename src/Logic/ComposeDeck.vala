@@ -38,6 +38,7 @@ namespace Logic {
             ComposeDeck.state = state;
 
             ComposeService.setPreferredEngine (state.containerEngine);
+            ComposeService.setShortNameFallback (state.shortNameFallback);
 
             var browser = WebAppBrowser.resolve (state.webAppBrowser);
             if (browser == null) {
@@ -74,6 +75,19 @@ namespace Logic {
             ComposeDeck.state.saveSettings ();
             ComposeService.setPreferredEngine (engine);
             ComposeDeck.discoverApps ();
+        }
+
+        /*
+         * Changes the short-name fallback registry. Called from Settings;
+         * empty disables the fallback. Takes effect on the next compose
+         * run, so no rediscovery is needed.
+         */
+        public static void setShortNameFallback (string registry) {
+            string normalized = registry.strip ().down ();
+            if (normalized != "" && !ComposeService.isRegistryHost (normalized)) return;
+            ComposeDeck.state.shortNameFallback = normalized;
+            ComposeDeck.state.saveSettings ();
+            ComposeService.setShortNameFallback (normalized);
         }
 
         /*

@@ -350,6 +350,24 @@ namespace Logic {
         }
 
         /*
+         * A Podman-only override document passed on stdin (-f -) so the
+         * shared compose file stays free of engine-specific keys. Carries
+         * keep-id for every declared service so bind-mounted project files
+         * stay owned by the invoking user. Null when no services could be
+         * scanned; Docker never sees it.
+         */
+        public static string? composeOverrideStdin (string path) {
+            var names = ComposeDeck.scanServiceNames (path);
+            if (names.length () == 0) return null;
+            var text = new StringBuilder ("services:\n");
+            foreach (var name in names) {
+                text.append ("  %s:\n".printf (name));
+                text.append ("    userns_mode: keep-id\n");
+            }
+            return text.str;
+        }
+
+        /*
          * Whether an engine container belongs to one app directory:
          * any of its compose files lives there, or it runs with that
          * directory as its working directory.

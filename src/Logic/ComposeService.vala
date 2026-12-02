@@ -561,9 +561,13 @@ namespace Logic {
 
         /*
          * Sends a container lifecycle request to the engine socket and
-         * reports success based on the HTTP status code.
+         * reports success based on the HTTP status code. On failure,
+         * detail carries the engine's own reason (its {"message": ...}
+         * body, single-lined and capped) so toasts can name the cause
+         * instead of leaving a bare "Failed to ...".
          */
-        private static bool containerRequest (string method, string resource) {
+        private static bool containerRequest (string method, string resource, out string? detail) {
+            detail = null;
             string? sock = ComposeService.activeSocketPath();
             if (sock == null) {
                 if (!ComposeService.ensureService()) return false;
@@ -578,13 +582,17 @@ namespace Logic {
             }
 
             int status = -1;
+            string? body = null;
             try {
                 string request = method + " /containers/" + resource + " HTTP/1.0\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
                 socket.send(request.data, null);
                 var response = new GLib.ByteArray();
                 if (ComposeService.readAll(socket, response)) {
                     response.append(new uint8[] { 0 });
-                    status = ComposeService.httpStatus((string) response.data);
+                    string resp = (string) response.data;
+                    status = ComposeService.httpStatus(resp);
+                    int bodyStart = resp.index_of("\r\n\r\n");
+                    if (bodyStart >= 0) body = resp.substring(bodyStart + 4).strip ();
                 }
             } catch (Error e) {
                 status = -1;
@@ -595,11 +603,43 @@ namespace Logic {
                 ComposeService.forgetSocket(sock);
                 return false;
             }
-            return status >= 200 && status < 300;
+            if (status < 200 || status >= 300) {
+                detail = ComposeService.apiErrorDetail (body);
+                return false;
+            }
+            return true;
         }
 
-        private static bool containerAction (string name, string action) {
-            return ComposeService.containerRequest ("POST", name + "/" + action);
+        /*
+         * The engine's failure reason from a Docker-compatible error
+         * body ({"message": "..."}), single-lined and capped for toasts.
+         * Falls back to the raw body when it is not JSON.
+         */
+        private static string? apiErrorDetail (string? body) {
+            if (body == null) return null;
+            string text = body.strip ();
+            if (text == "") return null;
+            try {
+                var parser = new Json.Parser ();
+                parser.load_from_data (text, -1);
+                var root = parser.get_root ();
+                var obj = root != null ? root.get_object () : null;
+                if (obj != null && obj.has_member ("message")) {
+                    text = obj.get_string_member ("message").strip ();
+                }
+            } catch (Error e) {
+                // Not JSON; report the raw body.
+            }
+            if (text == "") return null;
+            text = text.replace ("\n", " ").replace ("\r", " ").strip ();
+            while (text.contains ("  ")) text = text.replace ("  ", " ");
+            if (text.length > 300) text = text.substring (0, 300) + "…";
+            return text;
+        }
+
+        private static bool containerAction (string name, string action, out string? detail) {
+            detail = null;
+            return ComposeService.containerRequest ("POST", name + "/" + action, out detail);
         }
 
         /*
@@ -732,17 +772,55 @@ namespace Logic {
          * directory so relative volumes (./data) and the .env file
          * resolve against the project, not ComposeDeck's cwd; --directory
          * sets the host-side cwd while set_cwd sets the sandbox side.
+         * Output (stdout and stderr merged) is captured so callers can
+         * report the engine's own reason on failure instead of a bare
+         * exit status; without it a failed pull looks identical to a
+         * missing binary and the user must dig through the Flatpak log.
          */
-        private static int runCompose (string path, string[] argv) {
+        private static int runCompose (string path, string[] argv, out string output) {
+            output = "";
             try {
-                var launcher = new GLib.SubprocessLauncher ((GLib.SubprocessFlags) 0);
+                var launcher = new GLib.SubprocessLauncher (
+                    GLib.SubprocessFlags.STDOUT_PIPE | GLib.SubprocessFlags.STDERR_MERGE);
                 launcher.set_cwd (path);
                 var process = launcher.spawnv (argv);
+                string? out_buf = null;
+                string? err_buf = null;
+                process.communicate_utf8 (null, null, out out_buf, out err_buf);
                 process.wait (null);
+                if (out_buf != null) output = out_buf.strip ();
                 return process.get_exit_status ();
             } catch (Error e) {
+                output = e.message.strip ();
                 return -1;
             }
+        }
+
+        /*
+         * The actionable tail of compose output for an error toast: the
+         * last few distinct lines, capped so the toast stays readable.
+         * Podman repeats one line per image it fails to pull, so
+         * consecutive duplicates are collapsed.
+         */
+        private static string composeDetail (string output) {
+            var kept = new List<string> ();
+            string previous = "";
+            foreach (var raw in output.split ("\n")) {
+                string line = raw.strip ();
+                if (line == "" || line == previous) continue;
+                previous = line;
+                kept.append (line);
+            }
+            int total = (int) kept.length ();
+            int start = int.max (0, total - 4);
+            var text = new StringBuilder ();
+            for (int i = start; i < total; i++) {
+                if (text.len > 0) text.append (" ");
+                text.append (kept.nth_data (i));
+            }
+            string detail = text.str.strip ();
+            if (detail.length > 400) detail = detail.substring (0, 400) + "…";
+            return detail;
         }
 
         /*
@@ -763,7 +841,8 @@ namespace Logic {
             return null;
         }
 
-        private static bool runComposeCommand (string path, string subcommand, bool forceRecreate, bool build) {
+        private static bool runComposeCommand (string path, string subcommand, bool forceRecreate, bool build, out string? detail) {
+            detail = null;
             string? filePath = ComposeService.composeFileFor (path);
             if (filePath == null) return false;
             if (!ComposeService.ensureService ()) return false;
@@ -822,8 +901,44 @@ namespace Logic {
                 };
             }
 
-            if (ComposeService.runCompose (path, primary) == 0) return true;
-            return ComposeService.runCompose (path, fallback) == 0;
+            string primaryOutput;
+            int primaryStatus;
+            string fallbackOutput;
+            int fallbackStatus;
+            primaryStatus = ComposeService.runCompose (path, primary, out primaryOutput);
+            if (primaryStatus == 0) return true;
+
+            fallbackStatus = ComposeService.runCompose (path, fallback, out fallbackOutput);
+            if (fallbackStatus == 0) return true;
+
+            var details = new List<string> ();
+            if (primaryOutput != "") details.append (ComposeService.composeDetail (primaryOutput));
+            if (fallbackOutput != "" && fallbackOutput != primaryOutput) {
+                details.append (ComposeService.composeDetail (fallbackOutput));
+            }
+
+            // The implementations fail differently: the primary names the
+            // cause (e.g. short-name resolution) while the fallback's tail
+            // reflects the final state. Keep every distinct tail so the
+            // toast does not hide the cause. The full outputs also go to
+            // the log, since captured output no longer reaches it.
+            var seen = new HashTable<string, bool> (str_hash, str_equal);
+            foreach (var full in new string[] { primaryOutput, fallbackOutput }) {
+                string text = full.strip ();
+                if (text == "" || seen.contains (text)) continue;
+                seen.insert (text, true);
+                if (text.length > 2000) text = text.substring (0, 2000) + "…";
+                warning ("compose %s failed for %s: %s", subcommand, path, text);
+            }
+            string report = "";
+            foreach (var part in details) {
+                if (part == "") continue;
+                report = report != "" ? report + " / " + part : part;
+                if (report.length > 450) break;
+            }
+            if (report.length > 450) report = report.substring (0, 450) + "…";
+            if (report != "") detail = report;
+            return false;
         }
 
         /*
@@ -852,8 +967,9 @@ namespace Logic {
             }
         }
 
-        public static bool composeUp (string path) {
-            return ComposeService.runComposeCommand (path, "up", false, false);
+        public static bool composeUp (string path, out string? detail) {
+            detail = null;
+            return ComposeService.runComposeCommand (path, "up", false, false, out detail);
         }
 
         /*
@@ -861,47 +977,54 @@ namespace Logic {
          * compose up only replaces services whose configuration changed;
          * the force flag rebuilds them all so edits reliably take effect.
          */
-        public static bool composeRecreate (string path) {
-            return ComposeService.runComposeCommand (path, "up", true, false);
+        public static bool composeRecreate (string path, out string? detail) {
+            detail = null;
+            return ComposeService.runComposeCommand (path, "up", true, false, out detail);
         }
 
         /*
          * Also rebuilds images declared with build: sections, so
          * Dockerfile and build context changes reach the containers.
          */
-        public static bool composeRebuild (string path) {
-            return ComposeService.runComposeCommand (path, "up", true, true);
+        public static bool composeRebuild (string path, out string? detail) {
+            detail = null;
+            return ComposeService.runComposeCommand (path, "up", true, true, out detail);
         }
 
         /*
          * Removes the project's containers and networks, along with
          * services dropped from the file, then starts it again.
          */
-        public static bool composeTeardown (string path) {
-            if (!ComposeService.runComposeCommand (path, "down", false, false)) {
+        public static bool composeTeardown (string path, out string? detail) {
+            detail = null;
+            if (!ComposeService.runComposeCommand (path, "down", false, false, out detail)) {
                 return false;
             }
-            return ComposeService.composeUp (path);
+            return ComposeService.composeUp (path, out detail);
         }
 
-        public static bool startContainer (string name) {
-            return ComposeService.containerAction(name, "start");
+        public static bool startContainer (string name, out string? detail) {
+            detail = null;
+            return ComposeService.containerAction (name, "start", out detail);
         }
 
-        public static bool stopContainer (string name) {
-            return ComposeService.containerAction(name, "stop?t=10");
+        public static bool stopContainer (string name, out string? detail) {
+            detail = null;
+            return ComposeService.containerAction (name, "stop?t=10", out detail);
         }
 
-        public static bool restartContainer (string name) {
-            return ComposeService.containerAction(name, "restart?t=10");
+        public static bool restartContainer (string name, out string? detail) {
+            detail = null;
+            return ComposeService.containerAction (name, "restart?t=10", out detail);
         }
 
         /*
          * DELETE /containers/{name}?force=true removes the container even
          * when it is still running.
          */
-        public static bool removeContainer (string name) {
-            return ComposeService.containerRequest ("DELETE", name + "?force=true");
+        public static bool removeContainer (string name, out string? detail) {
+            detail = null;
+            return ComposeService.containerRequest ("DELETE", name + "?force=true", out detail);
         }
     }
 }

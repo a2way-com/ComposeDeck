@@ -728,11 +728,16 @@ namespace Logic {
         /*
          * Runs the compose binary matching the detected engine on the
          * host via flatpak-spawn. Used when the compose file declares
-         * services that have no containers yet.
+         * services that have no containers yet. Runs from the app
+         * directory so relative volumes (./data) and the .env file
+         * resolve against the project, not ComposeDeck's cwd; --directory
+         * sets the host-side cwd while set_cwd sets the sandbox side.
          */
-        private static int runCompose (string[] argv) {
+        private static int runCompose (string path, string[] argv) {
             try {
-                var process = new GLib.Subprocess.newv (argv, (GLib.SubprocessFlags) 0);
+                var launcher = new GLib.SubprocessLauncher ((GLib.SubprocessFlags) 0);
+                launcher.set_cwd (path);
+                var process = launcher.spawnv (argv);
                 process.wait (null);
                 return process.get_exit_status ();
             } catch (Error e) {
@@ -778,46 +783,47 @@ namespace Logic {
 
             string[] primary;
             string[] fallback;
+            string directoryArg = "--directory=" + path;
             if (subcommand == "down") {
                 primary = {
-                    "flatpak-spawn", "--host", cli, "compose",
+                    "flatpak-spawn", "--host", directoryArg, cli, "compose",
                     "-f", filePath, "down", "--remove-orphans"
                 };
                 fallback = {
-                    "flatpak-spawn", "--host", fallbackCli,
+                    "flatpak-spawn", "--host", directoryArg, fallbackCli,
                     "-f", filePath, "down", "--remove-orphans"
                 };
             } else if (build) {
                 primary = {
-                    "flatpak-spawn", "--host", cli, "compose",
+                    "flatpak-spawn", "--host", directoryArg, cli, "compose",
                     "-f", filePath, "up", "-d", "--force-recreate", "--build"
                 };
                 fallback = {
-                    "flatpak-spawn", "--host", fallbackCli,
+                    "flatpak-spawn", "--host", directoryArg, fallbackCli,
                     "-f", filePath, "up", "-d", "--force-recreate", "--build"
                 };
             } else if (forceRecreate) {
                 primary = {
-                    "flatpak-spawn", "--host", cli, "compose",
+                    "flatpak-spawn", "--host", directoryArg, cli, "compose",
                     "-f", filePath, "up", "-d", "--force-recreate"
                 };
                 fallback = {
-                    "flatpak-spawn", "--host", fallbackCli,
+                    "flatpak-spawn", "--host", directoryArg, fallbackCli,
                     "-f", filePath, "up", "-d", "--force-recreate"
                 };
             } else {
                 primary = {
-                    "flatpak-spawn", "--host", cli, "compose",
+                    "flatpak-spawn", "--host", directoryArg, cli, "compose",
                     "-f", filePath, "up", "-d"
                 };
                 fallback = {
-                    "flatpak-spawn", "--host", fallbackCli,
+                    "flatpak-spawn", "--host", directoryArg, fallbackCli,
                     "-f", filePath, "up", "-d"
                 };
             }
 
-            if (ComposeService.runCompose (primary) == 0) return true;
-            return ComposeService.runCompose (fallback) == 0;
+            if (ComposeService.runCompose (path, primary) == 0) return true;
+            return ComposeService.runCompose (path, fallback) == 0;
         }
 
         /*

@@ -1081,7 +1081,7 @@ namespace Logic {
                 var failed = new List<string> ();
                 bool changed = false;
 
-                bool hasMissing = false;
+                bool hasMissing = app.services.length () == 0;
                 foreach (var service in app.services) {
                     if (service.containerName == "") {
                         hasMissing = true;
@@ -1141,11 +1141,25 @@ namespace Logic {
             GLib.Thread.create<int> (() => {
                 var failed = new List<string> ();
                 bool changed = false;
+
+                bool hasMissing = app.services.length () == 0;
                 foreach (var service in app.services) {
-                    if (ComposeService.restartContainer (service.containerName)) {
-                        changed = true;
-                    } else {
-                        failed.append (service.name);
+                    if (service.containerName == "") {
+                        hasMissing = true;
+                        break;
+                    }
+                }
+
+                if (hasMissing) {
+                    changed = ComposeService.composeUp (app.path);
+                    if (!changed) failed.append (app.name);
+                } else {
+                    foreach (var service in app.services) {
+                        if (ComposeService.restartContainer (service.containerName)) {
+                            changed = true;
+                        } else {
+                            failed.append (service.name);
+                        }
                     }
                 }
                 string? success = changed ? "Restarted %s".printf (app.name) : null;
@@ -1363,17 +1377,13 @@ namespace Logic {
         }
 
         /*
-         * Whether this app declares any host-port variables, in .env or
-         * in .env.example. Drives the Allocate ports button.
+         * Whether this app declares any host-port variables in its
+         * .env file. Drives the Allocate ports button.
          */
         public static bool appHasPortVars (ComposeApp app) {
             string? error;
             var document = Logic.EnvDocument.load (Logic.EnvDocument.envPath (app.path), out error);
             foreach (var line in document.entries ()) {
-                if (line.key.has_prefix (ComposeDeck.PORT_PREFIX)) return true;
-            }
-            var example = Logic.EnvDocument.load (app.path + "/.env.example", out error);
-            foreach (var line in example.entries ()) {
                 if (line.key.has_prefix (ComposeDeck.PORT_PREFIX)) return true;
             }
             return false;
@@ -1417,7 +1427,8 @@ namespace Logic {
                     }
                 }
 
-                // Desired values: .env first, .env.example defaults after.
+                // Desired values come from the app's own .env file.
+                // ComposeDeck does not read any example file.
                 var keys = new GLib.List<string> ();
                 var seen = new HashTable<string, bool> (str_hash, str_equal);
                 string? envError;
@@ -1429,19 +1440,6 @@ namespace Logic {
                 }
                 foreach (var line in document.entries ()) {
                     if (line.key.has_prefix (ComposeDeck.PORT_PREFIX) && !seen.contains (line.key)) {
-                        seen.insert (line.key, true);
-                        keys.append (line.key);
-                    }
-                }
-                string? exampleError;
-                var example = Logic.EnvDocument.load (app.path + "/.env.example", out exampleError);
-                var exampleDefaults = new HashTable<string, string> (str_hash, str_equal);
-                foreach (var line in example.entries ()) {
-                    if (!line.key.has_prefix (ComposeDeck.PORT_PREFIX)) continue;
-                    if (ComposeDeck.parsePort (line.value) > 0) {
-                        exampleDefaults.insert (line.key, line.value.strip ());
-                    }
-                    if (!seen.contains (line.key)) {
                         seen.insert (line.key, true);
                         keys.append (line.key);
                     }
@@ -1470,15 +1468,10 @@ namespace Logic {
                 var assigned = new GLib.List<string> ();
                 bool changed = false;
                 foreach (var key in keys) {
-                    string desired = "";
                     var existing = document.entryFor (key);
-                    if (existing != null && ComposeDeck.parsePort (existing.value) > 0) {
-                        desired = existing.value.strip ();
-                    } else {
-                        string? fallback = exampleDefaults.lookup (key);
-                        if (fallback == null) continue;
-                        desired = fallback;
-                    }
+                    if (existing == null) continue;
+                    if (ComposeDeck.parsePort (existing.value) <= 0) continue;
+                    string desired = existing.value.strip ();
                     string final = desired;
                     if (!ownLive.contains (desired) &&
                         (taken.contains (desired) || ComposeService.tcpPortOpen ((uint) int.parse (desired)))) {
@@ -1489,15 +1482,9 @@ namespace Logic {
                         }
                     }
                     taken.insert (final, true);
-                    if (existing != null) {
-                        if (existing.value.strip () != final) {
-                            existing.value = final;
-                            existing.dirty = true;
-                            changed = true;
-                            assigned.append ("%s=%s".printf (key, final));
-                        }
-                    } else {
-                        document.appendEntry (key, final);
+                    if (existing.value.strip () != final) {
+                        existing.value = final;
+                        existing.dirty = true;
                         changed = true;
                         assigned.append ("%s=%s".printf (key, final));
                     }
@@ -1568,12 +1555,26 @@ namespace Logic {
                 int affected = 0;
                 foreach (var app in ComposeDeck.state.apps) {
                     bool changed = false;
+
+                    bool hasMissing = app.services.length () == 0;
                     foreach (var service in app.services) {
-                        if (!service.running) {
-                            if (ComposeService.startContainer (service.containerName)) {
-                                changed = true;
-                            } else {
-                                failed.append (service.name);
+                        if (service.containerName == "") {
+                            hasMissing = true;
+                            break;
+                        }
+                    }
+
+                    if (hasMissing) {
+                        changed = ComposeService.composeUp (app.path);
+                        if (!changed) failed.append (app.name);
+                    } else {
+                        foreach (var service in app.services) {
+                            if (!service.running) {
+                                if (ComposeService.startContainer (service.containerName)) {
+                                    changed = true;
+                                } else {
+                                    failed.append (service.name);
+                                }
                             }
                         }
                     }
@@ -1626,11 +1627,25 @@ namespace Logic {
                 int affected = 0;
                 foreach (var app in ComposeDeck.state.apps) {
                     bool changed = false;
+
+                    bool hasMissing = app.services.length () == 0;
                     foreach (var service in app.services) {
-                        if (ComposeService.restartContainer (service.containerName)) {
-                            changed = true;
-                        } else {
-                            failed.append (service.name);
+                        if (service.containerName == "") {
+                            hasMissing = true;
+                            break;
+                        }
+                    }
+
+                    if (hasMissing) {
+                        changed = ComposeService.composeUp (app.path);
+                        if (!changed) failed.append (app.name);
+                    } else {
+                        foreach (var service in app.services) {
+                            if (ComposeService.restartContainer (service.containerName)) {
+                                changed = true;
+                            } else {
+                                failed.append (service.name);
+                            }
                         }
                     }
                     if (changed) affected++;

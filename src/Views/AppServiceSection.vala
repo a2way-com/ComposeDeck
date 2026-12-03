@@ -99,7 +99,13 @@ namespace Views {
             var ports = new List<AppPort> ();
             string seenKeys = "";
             foreach (var port in this.service.ports) {
-                if (port.publicPort <= 0 && port.privatePort <= 0) continue;
+                /*
+                 * Exposed but unpublished ports (no host binding) are not
+                 * mappings: the engine reports every EXPOSEd port, which would
+                 * otherwise render as confusing "—" rows (e.g. a stale EXPOSE
+                 * the image no longer serves).
+                 */
+                if (port.publicPort <= 0) continue;
                 string key = "%d:%d:%s".printf (port.publicPort, port.privatePort, port.protocol);
                 if (seenKeys.index_of (key) >= 0) continue;
                 seenKeys = seenKeys + key + "|";

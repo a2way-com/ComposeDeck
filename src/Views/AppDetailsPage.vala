@@ -33,6 +33,13 @@ namespace Views {
         [GtkChild] private unowned Adw.PreferencesGroup engineBanner;
         [GtkChild] private unowned Gtk.Button retryButton;
         [GtkChild] private unowned Gtk.Box servicesBox;
+        [GtkChild] private unowned Adw.PreferencesGroup progressGroup;
+        [GtkChild] private unowned Adw.ActionRow progressTitleRow;
+        [GtkChild] private unowned Gtk.ScrolledWindow progressScroll;
+        [GtkChild] private unowned Gtk.TextView progressView;
+        [GtkChild] private unowned Gtk.Box progressActions;
+        [GtkChild] private unowned Gtk.Button progressCopyButton;
+        [GtkChild] private unowned Gtk.Button progressDismissButton;
 
         private Logic.State state;
         private GLib.SimpleActionGroup restartActions;
@@ -42,6 +49,7 @@ namespace Views {
         public AppDetailsPage () {
             this.state = Logic.Application.getState();
             this.state.changed.connect(this.render);
+            this.state.action_log_changed.connect(this.renderProgressLog);
             this.openButton.clicked.connect(this.onOpenDirClicked);
             this.pathCopyButton.clicked.connect(this.onPathCopyClicked);
             this.composeButton.clicked.connect(this.onComposeClicked);
@@ -52,6 +60,8 @@ namespace Views {
             this.orphanButton.clicked.connect(this.onRemoveOrphansClicked);
             this.allocateButton.clicked.connect(this.onAllocatePortsClicked);
             this.retryButton.clicked.connect(this.onRetryClicked);
+            this.progressCopyButton.clicked.connect(this.onProgressCopyClicked);
+            this.progressDismissButton.clicked.connect(this.onProgressDismissClicked);
 
             this.setupRestartActions ();
             this.render();
@@ -121,6 +131,7 @@ namespace Views {
                 this.actionSpinner.set_visible(false);
             }
 
+            this.renderProgress (selected);
             this.renderShortcuts (selected);
             this.engineBanner.set_visible(!this.state.engineReachable);
 
@@ -134,6 +145,75 @@ namespace Views {
                 this.servicesBox.append(section);
                 this.serviceGroups.append(section);
             }
+        }
+
+        /*
+         * Whether this app's progress log should show: global bulk
+         * actions always show, single-app actions only for their app.
+         */
+        private bool progressApplies (Logic.ComposeApp app) {
+            if (this.state.actionApp == "") return true;
+            return this.state.actionApp == app.name;
+        }
+
+        private void renderProgress (Logic.ComposeApp app) {
+            bool hasLog = this.state.actionLog != "" || this.state.actionInProgress;
+            bool show = hasLog && this.progressApplies (app);
+            this.progressGroup.set_visible (show);
+            this.progressScroll.set_visible (show);
+            this.progressActions.set_visible (show);
+            if (!show) return;
+            this.renderProgressLog ();
+        }
+
+        /*
+         * Live log text update without rebuilding the service list.
+         * Fires on action_log_changed so streaming compose output
+         * stays cheap while a pull runs.
+         */
+        private void renderProgressLog () {
+            var selected = this.state.selectedApp;
+            if (selected == null) return;
+            if (!this.progressApplies (selected)) return;
+            if (this.state.actionLog == "" && !this.state.actionInProgress) return;
+
+            string title = this.state.actionTitle != ""
+                ? this.state.actionTitle
+                : "Working…";
+            this.progressTitleRow.set_title (title);
+            string summary = this.state.actionInProgress ? "Running…" : "Finished.";
+            if (this.state.actionLog != "") {
+                int lines = this.state.actionLog.split ("\n").length;
+                summary = "%d line%s — %s".printf (
+                    lines, lines == 1 ? "" : "s",
+                    this.state.actionInProgress ? "live" : "finished");
+            }
+            this.progressTitleRow.set_subtitle (summary);
+
+            this.progressView.get_buffer ().set_text (
+                this.state.actionLog != "" ? this.state.actionLog : "Starting…", -1);
+            this.scrollProgressToEnd ();
+            this.progressDismissButton.set_visible (!this.state.actionInProgress);
+        }
+
+        private void scrollProgressToEnd () {
+            var buffer = this.progressView.get_buffer ();
+            Gtk.TextIter end;
+            buffer.get_end_iter (out end);
+            var mark = buffer.create_mark (null, end, false);
+            this.progressView.scroll_to_mark (mark, 0.0, true, 0.0, 1.0);
+        }
+
+        private void onProgressCopyClicked () {
+            var display = Gdk.Display.get_default ();
+            var clipboard = display.get_clipboard ();
+            clipboard.set_text (this.state.actionLog);
+        }
+
+        private void onProgressDismissClicked () {
+            if (this.state.actionInProgress) return;
+            this.state.clearActionLog ();
+            this.state.changed ();
         }
 
         /*

@@ -32,6 +32,12 @@ namespace Views {
         [GtkChild] private unowned Gtk.Box emptyState;
         [GtkChild] private unowned Gtk.Label emptyTitle;
         [GtkChild] private unowned Gtk.Label emptyHint;
+        [GtkChild] private unowned Gtk.Box progressBox;
+        [GtkChild] private unowned Gtk.Label progressTitle;
+        [GtkChild] private unowned Gtk.ScrolledWindow progressScroll;
+        [GtkChild] private unowned Gtk.TextView progressView;
+        [GtkChild] private unowned Gtk.Button progressCopyButton;
+        [GtkChild] private unowned Gtk.Button progressDismissButton;
 
         private Logic.State state;
         private List<Views.OverviewCard> cards = new List<Views.OverviewCard> ();
@@ -40,9 +46,12 @@ namespace Views {
         public OverviewPage () {
             this.state = Logic.Application.getState();
             this.state.changed.connect(this.render);
+            this.state.action_log_changed.connect(this.renderProgressLog);
             this.startAllButton.clicked.connect(this.onStartAllClicked);
             this.stopAllButton.clicked.connect(this.onStopAllClicked);
             this.restartAllButton.clicked.connect(this.onRestartAllClicked);
+            this.progressCopyButton.clicked.connect(this.onProgressCopyClicked);
+            this.progressDismissButton.clicked.connect(this.onProgressDismissClicked);
             this.engineBanner.button_clicked.connect(() => Logic.ComposeDeck.discoverApps ());
             this.refreshButton.clicked.connect(() => Logic.ComposeDeck.discoverApps ());
             this.allFilter.toggled.connect(() => this.setFilter ("all", this.allFilter.get_active ()));
@@ -120,6 +129,7 @@ namespace Views {
             this.updateFreshness ();
             this.updateStats();
             this.updateBulkButtons();
+            this.renderProgress ();
             this.rebuildCards();
             this.set_visible(this.state.selectedApp == null);
         }
@@ -176,6 +186,49 @@ namespace Views {
             this.stopAllButton.set_visible(!this.state.actionInProgress && reachable && hasRunning);
             this.restartAllButton.set_visible(!this.state.actionInProgress && reachable && this.state.apps.length() > 0);
             this.bulkSpinner.set_visible(this.state.actionInProgress);
+        }
+
+        private void renderProgress () {
+            bool hasLog = this.state.actionLog != "" || this.state.actionInProgress;
+            this.progressBox.set_visible (hasLog);
+            if (!hasLog) return;
+            this.renderProgressLog ();
+        }
+
+        private void renderProgressLog () {
+            if (this.state.actionLog == "" && !this.state.actionInProgress) return;
+            string title = this.state.actionTitle != ""
+                ? this.state.actionTitle
+                : "Working…";
+            string stateWord = this.state.actionInProgress ? "live" : "finished";
+            int lines = this.state.actionLog != ""
+                ? this.state.actionLog.split ("\n").length
+                : 0;
+            if (lines > 0) {
+                this.progressTitle.set_text ("%s — %d line%s (%s)".printf (
+                    title, lines, lines == 1 ? "" : "s", stateWord));
+            } else {
+                this.progressTitle.set_text (title);
+            }
+            this.progressView.get_buffer ().set_text (
+                this.state.actionLog != "" ? this.state.actionLog : "Starting…", -1);
+            var buffer = this.progressView.get_buffer ();
+            Gtk.TextIter end;
+            buffer.get_end_iter (out end);
+            var mark = buffer.create_mark (null, end, false);
+            this.progressView.scroll_to_mark (mark, 0.0, true, 0.0, 1.0);
+            this.progressDismissButton.set_visible (!this.state.actionInProgress);
+        }
+
+        private void onProgressCopyClicked () {
+            var display = Gdk.Display.get_default ();
+            display.get_clipboard ().set_text (this.state.actionLog);
+        }
+
+        private void onProgressDismissClicked () {
+            if (this.state.actionInProgress) return;
+            this.state.clearActionLog ();
+            this.state.changed ();
         }
 
         private void rebuildCards () {

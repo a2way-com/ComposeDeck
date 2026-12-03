@@ -126,6 +126,56 @@ template $OverviewPage: Gtk.Box {
     }
   }
 
+  Gtk.Box progressBox {
+    orientation: vertical;
+    spacing: 6;
+    halign: center;
+    hexpand: true;
+    margin-bottom: 12;
+    visible: false;
+
+    Gtk.Label progressTitle {
+      halign: center;
+      css-classes: ["caption", "dim-label"];
+      wrap: true;
+    }
+
+    Gtk.ScrolledWindow progressScroll {
+      hexpand: true;
+      min-content-height: 140;
+      max-content-height: 220;
+      propagate-natural-height: true;
+      min-content-width: 500;
+
+      Gtk.TextView progressView {
+        editable: false;
+        cursor-visible: false;
+        monospace: true;
+        wrap-mode: word_char;
+        left-margin: 8;
+        right-margin: 8;
+        top-margin: 8;
+        bottom-margin: 8;
+      }
+    }
+
+    Gtk.Box {
+      orientation: horizontal;
+      spacing: 6;
+      halign: center;
+
+      Gtk.Button progressCopyButton {
+        label: "Copy log";
+        css-classes: ["flat"];
+      }
+
+      Gtk.Button progressDismissButton {
+        label: "Dismiss";
+        css-classes: ["flat"];
+      }
+    }
+  }
+
   Gtk.Box freshnessBox {
     orientation: horizontal;
     spacing: 6;

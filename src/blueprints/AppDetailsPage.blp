@@ -216,6 +216,55 @@ template $AppDetailsPage: Gtk.Box {
     visible: false;
   }
 
+  Adw.PreferencesGroup progressGroup {
+    title: "Progress";
+    visible: false;
+
+    Adw.ActionRow progressTitleRow {
+      title: "Working…";
+      subtitle-selectable: true;
+    }
+  }
+
+  Gtk.ScrolledWindow progressScroll {
+    hexpand: true;
+    vexpand: false;
+    min-content-height: 160;
+    max-content-height: 260;
+    propagate-natural-height: true;
+    margin-top: 6;
+    visible: false;
+
+    Gtk.TextView progressView {
+      editable: false;
+      cursor-visible: false;
+      monospace: true;
+      wrap-mode: word_char;
+      left-margin: 8;
+      right-margin: 8;
+      top-margin: 8;
+      bottom-margin: 8;
+    }
+  }
+
+  Gtk.Box progressActions {
+    orientation: horizontal;
+    spacing: 6;
+    halign: end;
+    margin-top: 6;
+    visible: false;
+
+    Gtk.Button progressCopyButton {
+      label: "Copy log";
+      css-classes: ["flat"];
+    }
+
+    Gtk.Button progressDismissButton {
+      label: "Dismiss";
+      css-classes: ["flat"];
+    }
+  }
+
   Adw.PreferencesGroup shortcutsGroup {
     visible: false;
   }

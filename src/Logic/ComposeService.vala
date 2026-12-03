@@ -8,6 +8,13 @@ namespace Logic {
      */
 
     public class ComposeService {
+        /*
+         * One live output line from a compose run. Invoked on the
+         * worker thread that runs the compose binary; callers forward
+         * to the GTK main thread before touching State.
+         */
+        public delegate void LogLineFunc (string line);
+
         private static int64 lastActivation = 0;
         private static string preferredEngine = "auto";
         private static string shortNameFallback = "docker.io";
@@ -841,9 +848,13 @@ namespace Logic {
          * report the engine's own reason on failure instead of a bare
          * exit status; without it a failed pull looks identical to a
          * missing binary and the user must dig through the Flatpak log.
+         * Each output line is also forwarded to onLine as it arrives,
+         * so the UI can stream live progress instead of showing only
+         * a spinner until the run finishes.
          */
-        private static int runCompose (string path, string[] argv, out string output, string? stdinText) {
+        private static int runCompose (string path, string[] argv, out string output, string? stdinText, LogLineFunc? onLine) {
             output = "";
+            var full = new StringBuilder ();
             try {
                 GLib.SubprocessFlags flags =
                     GLib.SubprocessFlags.STDOUT_PIPE | GLib.SubprocessFlags.STDERR_MERGE;
@@ -851,14 +862,44 @@ namespace Logic {
                 var launcher = new GLib.SubprocessLauncher (flags);
                 launcher.set_cwd (path);
                 var process = launcher.spawnv (argv);
-                string? out_buf = null;
-                string? err_buf = null;
-                process.communicate_utf8 (stdinText, null, out out_buf, out err_buf);
+                if (stdinText != null) {
+                    try {
+                        var stdinPipe = process.get_stdin_pipe ();
+                        if (stdinPipe != null) {
+                            uint8[] bytes = stdinText.data[0:stdinText.length];
+                            stdinPipe.write_all (bytes, null);
+                            stdinPipe.close (null);
+                        }
+                    } catch (Error e) {
+                        // The override is best-effort; the run below
+                        // reports the real failure.
+                    }
+                }
+                try {
+                    var stdoutPipe = process.get_stdout_pipe ();
+                    if (stdoutPipe != null) {
+                        var dis = new GLib.DataInputStream (stdoutPipe);
+                        string? rawLine = null;
+                        while ((rawLine = dis.read_line_utf8 (null)) != null) {
+                            full.append (rawLine + "\n");
+                            string stripped = rawLine.strip ();
+                            if (stripped != "" && onLine != null) {
+                                onLine (stripped);
+                            }
+                        }
+                    }
+                } catch (Error e) {
+                    // A read failure surfaces as a failed run below.
+                }
                 process.wait (null);
-                if (out_buf != null) output = out_buf.strip ();
+                output = full.str.strip ();
                 return process.get_exit_status ();
             } catch (Error e) {
-                output = e.message.strip ();
+                string message = e.message.strip ();
+                output = message;
+                if (onLine != null && message != "") {
+                    onLine (message);
+                }
                 return -1;
             }
         }
@@ -1001,11 +1042,34 @@ namespace Logic {
             return null;
         }
 
-        private static bool runComposeCommand (string path, string subcommand, bool forceRecreate, bool build, out string? detail) {
+        /*
+         * A readable form of the compose invocation for the progress
+         * log, without the flatpak-spawn wrapper noise.
+         */
+        private static string displayComposeCommand (string cli, string subcommand, bool forceRecreate, bool build) {
+            if (subcommand == "down") {
+                return "%s compose down --remove-orphans".printf (cli);
+            }
+            if (build) {
+                return "%s compose up -d --force-recreate --build".printf (cli);
+            }
+            if (forceRecreate) {
+                return "%s compose up -d --force-recreate".printf (cli);
+            }
+            return "%s compose up -d".printf (cli);
+        }
+
+        private static bool runComposeCommand (string path, string subcommand, bool forceRecreate, bool build, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
             string? filePath = ComposeService.composeFileFor (path);
-            if (filePath == null) return false;
-            if (!ComposeService.ensureService ()) return false;
+            if (filePath == null) {
+                if (onLine != null) onLine ("No compose file found.");
+                return false;
+            }
+            if (!ComposeService.ensureService ()) {
+                if (onLine != null) onLine ("No container engine reachable.");
+                return false;
+            }
 
             ContainerEngine engine = ComposeService.activeEngineType ();
             string cli;
@@ -1090,10 +1154,16 @@ namespace Logic {
                     scopedFallback = ComposeService.withEnv (scopedFallback, userNsEnv);
                 }
             }
-            primaryStatus = ComposeService.runCompose (path, scopedPrimary, out primaryOutput, overrideStdin);
+            if (onLine != null) {
+                onLine ("$ %s".printf (ComposeService.displayComposeCommand (cli, subcommand, forceRecreate, build)));
+            }
+            primaryStatus = ComposeService.runCompose (path, scopedPrimary, out primaryOutput, overrideStdin, onLine);
             if (primaryStatus == 0) return true;
 
-            fallbackStatus = ComposeService.runCompose (path, scopedFallback, out fallbackOutput, overrideStdin);
+            if (onLine != null) {
+                onLine ("Primary (%s) failed, trying %s…".printf (cli, fallbackCli));
+            }
+            fallbackStatus = ComposeService.runCompose (path, scopedFallback, out fallbackOutput, overrideStdin, onLine);
             if (fallbackStatus == 0) return true;
 
             var details = new List<string> ();
@@ -1114,11 +1184,14 @@ namespace Logic {
                 string registry = ComposeService.shortNameFallbackValue ();
                 string? conf = registry != "" ? ComposeService.ensureFallbackConf (registry) : null;
                 if (conf != null) {
+                    if (onLine != null) {
+                        onLine ("Retrying with registry fallback (%s)…".printf (registry));
+                    }
                     string retryEnv = "--env=CONTAINERS_REGISTRIES_CONF=" + conf;
-                    if (ComposeService.runCompose (path, ComposeService.withEnv (scopedPrimary, retryEnv), out retryPrimaryOutput, overrideStdin) == 0) {
+                    if (ComposeService.runCompose (path, ComposeService.withEnv (scopedPrimary, retryEnv), out retryPrimaryOutput, overrideStdin, onLine) == 0) {
                         return true;
                     }
-                    if (ComposeService.runCompose (path, ComposeService.withEnv (scopedFallback, retryEnv), out retryFallbackOutput, overrideStdin) == 0) {
+                    if (ComposeService.runCompose (path, ComposeService.withEnv (scopedFallback, retryEnv), out retryFallbackOutput, overrideStdin, onLine) == 0) {
                         return true;
                     }
                     if (retryPrimaryOutput != "" && retryPrimaryOutput != primaryOutput &&
@@ -1182,9 +1255,9 @@ namespace Logic {
             }
         }
 
-        public static bool composeUp (string path, out string? detail) {
+        public static bool composeUp (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            return ComposeService.runComposeCommand (path, "up", false, false, out detail);
+            return ComposeService.runComposeCommand (path, "up", false, false, out detail, onLine);
         }
 
         /*
@@ -1192,30 +1265,33 @@ namespace Logic {
          * compose up only replaces services whose configuration changed;
          * the force flag rebuilds them all so edits reliably take effect.
          */
-        public static bool composeRecreate (string path, out string? detail) {
+        public static bool composeRecreate (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            return ComposeService.runComposeCommand (path, "up", true, false, out detail);
+            return ComposeService.runComposeCommand (path, "up", true, false, out detail, onLine);
         }
 
         /*
          * Also rebuilds images declared with build: sections, so
          * Dockerfile and build context changes reach the containers.
          */
-        public static bool composeRebuild (string path, out string? detail) {
+        public static bool composeRebuild (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            return ComposeService.runComposeCommand (path, "up", true, true, out detail);
+            return ComposeService.runComposeCommand (path, "up", true, true, out detail, onLine);
         }
 
         /*
          * Removes the project's containers and networks, along with
          * services dropped from the file, then starts it again.
          */
-        public static bool composeTeardown (string path, out string? detail) {
+        public static bool composeTeardown (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            if (!ComposeService.runComposeCommand (path, "down", false, false, out detail)) {
+            if (!ComposeService.runComposeCommand (path, "down", false, false, out detail, onLine)) {
                 return false;
             }
-            return ComposeService.composeUp (path, out detail);
+            if (onLine != null) {
+                onLine ("Teardown complete, starting again…");
+            }
+            return ComposeService.composeUp (path, out detail, onLine);
         }
 
         public static bool startContainer (string name, out string? detail) {

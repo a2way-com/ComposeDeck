@@ -6,6 +6,9 @@ namespace Logic {
         public GLib.List<ComposeApp> apps = new GLib.List<ComposeApp>();
         public ComposeApp? selectedApp = null;
         public bool actionInProgress = false;
+        public string actionTitle = "";
+        public string actionApp = "";
+        public string actionLog = "";
         public string? actionError = null;
         public string? actionSuccess = null;
         public bool engineReachable = true;
@@ -193,6 +196,38 @@ namespace Logic {
         }
 
         public signal void changed ();
+
+        public signal void action_log_changed ();
+
+        /*
+         * Appends one line to the live action log. Must run on the GTK
+         * main thread; worker threads forward through MainContext.invoke.
+         */
+        public void appendActionLog (string line) {
+            if (this.actionLog == "") {
+                this.actionLog = line;
+            } else {
+                this.actionLog += "\n" + line;
+            }
+            // Keep the buffer bounded so a chatty compose run cannot
+            // grow it without limit; keep the tail the user reads.
+            if (this.actionLog.length > 20000) {
+                int cut = this.actionLog.length - 20000;
+                int nl = this.actionLog.index_of ("\n", cut);
+                if (nl >= 0) {
+                    this.actionLog = this.actionLog.substring (nl + 1);
+                } else {
+                    this.actionLog = this.actionLog.substring (cut);
+                }
+            }
+            this.action_log_changed ();
+        }
+
+        public void clearActionLog () {
+            this.actionTitle = "";
+            this.actionApp = "";
+            this.actionLog = "";
+        }
 
 
     }

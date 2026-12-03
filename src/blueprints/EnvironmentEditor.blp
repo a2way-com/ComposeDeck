@@ -86,25 +86,37 @@ template $EnvironmentEditor: Adw.Dialog {
           }
 
           Gtk.Box exampleBox {
-            orientation: horizontal;
-            spacing: 6;
+            orientation: vertical;
+            spacing: 4;
             visible: false;
 
-            Gtk.Label {
-              label: "From .env.example:";
-              css-classes: ["dim-label"];
-              valign: center;
+            Gtk.Box {
+              orientation: horizontal;
+              spacing: 6;
+
+              Gtk.Label {
+                label: "From .env.example:";
+                css-classes: ["dim-label"];
+                valign: center;
+              }
+
+              Gtk.DropDown exampleDropDown {
+                hexpand: true;
+                valign: center;
+              }
+
+              Gtk.Button exampleAddButton {
+                label: "Add";
+                valign: center;
+                css-classes: ["flat"];
+              }
             }
 
-            Gtk.DropDown exampleDropDown {
-              hexpand: true;
-              valign: center;
-            }
-
-            Gtk.Button exampleAddButton {
-              label: "Add";
-              valign: center;
-              css-classes: ["flat"];
+            Gtk.Label exampleCommentLabel {
+              xalign: 0;
+              wrap: true;
+              css-classes: ["caption", "dim-label"];
+              visible: false;
             }
           }
 

@@ -16,6 +16,7 @@ namespace Views {
         [GtkChild] private unowned Gtk.Box exampleBox;
         [GtkChild] private unowned Gtk.DropDown exampleDropDown;
         [GtkChild] private unowned Gtk.Button exampleAddButton;
+        [GtkChild] private unowned Gtk.Label exampleCommentLabel;
         [GtkChild] private unowned Gtk.Button cancelButton;
         [GtkChild] private unowned Gtk.Button saveButton;
         [GtkChild] private unowned Gtk.CheckButton applyCheck;
@@ -29,6 +30,7 @@ namespace Views {
         private List<Views.EnvVariableRow> rows = new List<Views.EnvVariableRow> ();
         private string[] exampleKeys = {};
         private string[] exampleValues = {};
+        private string[] exampleComments = {};
 
         public EnvironmentEditor (Logic.ComposeApp app) {
             this.app = app;
@@ -48,6 +50,7 @@ namespace Views {
             this.saveButton.clicked.connect (this.onSaveClicked);
             this.addButton.clicked.connect (this.onAddClicked);
             this.exampleAddButton.clicked.connect (this.onExampleAddClicked);
+            this.exampleDropDown.notify["selected"].connect (this.updateExampleComment);
 
             bool hasContainers = false;
             foreach (var service in app.services) {
@@ -112,6 +115,7 @@ namespace Views {
         private void refreshExampleSuggestions () {
             this.exampleKeys = {};
             this.exampleValues = {};
+            this.exampleComments = {};
 
             string examplePath = Logic.EnvDocument.examplePath (this.app.path);
             if (GLib.File.new_for_path (examplePath).query_exists ()) {
@@ -129,6 +133,7 @@ namespace Views {
                         seen.insert (line.key, true);
                         this.exampleKeys += line.key;
                         this.exampleValues += line.value;
+                        this.exampleComments += this.exampleCommentRaws (example, line);
                     }
                 }
             }
@@ -151,10 +156,65 @@ namespace Views {
             this.exampleDropDown.set_model (new Gtk.StringList (labels));
             this.exampleDropDown.set_selected (0);
             this.exampleBox.set_visible (true);
+            this.updateExampleComment ();
         }
 
         /*
-         * Adds the selected .env.example key with its default value.
+         * The raw "# ..." lines directly above an example entry, in
+         * file order, joined by newlines. A blank line ends the block.
+         */
+        private string exampleCommentRaws (Logic.EnvDocument example, Logic.EnvLine line) {
+            int end = -1;
+            int index = 0;
+            foreach (var candidate in example.lines) {
+                if (candidate == line) {
+                    end = index;
+                    break;
+                }
+                index++;
+            }
+            if (end < 0) return "";
+
+            int start = end;
+            while (start > 0 &&
+                    example.lines.nth_data (start - 1).kind == Logic.EnvLineKind.COMMENT) {
+                start--;
+            }
+
+            var raws = new StringBuilder ();
+            for (int i = start; i < end; i++) {
+                if (raws.len > 0) raws.append_c ('\n');
+                raws.append (example.lines.nth_data (i).raw);
+            }
+            return raws.str;
+        }
+
+        /*
+         * Shows the selected example key's comment under the picker,
+         * so multi-line explanations read the same as in the file.
+         */
+        private void updateExampleComment () {
+            int index = (int) this.exampleDropDown.get_selected ();
+            string display = "";
+            if (index >= 0 && index < this.exampleComments.length) {
+                var text = new StringBuilder ();
+                foreach (var raw in this.exampleComments[index].split ("\n")) {
+                    string stripped = raw.strip ();
+                    if (stripped.has_prefix ("#")) {
+                        stripped = stripped.substring (1).strip ();
+                    }
+                    if (text.len > 0) text.append_c ('\n');
+                    text.append (stripped);
+                }
+                display = text.str.strip ();
+            }
+            this.exampleCommentLabel.set_text (display);
+            this.exampleCommentLabel.set_visible (display != "");
+        }
+
+        /*
+         * Adds the selected .env.example key with its default value
+         * and comment block.
          */
         private void onExampleAddClicked () {
             if (!this.commitRows ()) {
@@ -172,7 +232,11 @@ namespace Views {
                 return;
             }
 
-            var line = this.document.appendEntry (key, this.exampleValues[index]);
+            string[] commentRaws = {};
+            if (index < this.exampleComments.length && this.exampleComments[index] != "") {
+                commentRaws = this.exampleComments[index].split ("\n");
+            }
+            var line = this.document.appendEntryWithComments (key, this.exampleValues[index], commentRaws);
             this.appendRow (line);
             this.updateEmptyState ();
             this.refreshExampleSuggestions ();

@@ -172,6 +172,30 @@ namespace Logic {
             return line;
         }
 
+        /*
+         * Appends an entry preceded by comment lines, so a key taken
+         * from .env.example carries the example's comment block with
+         * it. The comments sit directly above the entry with no blank
+         * line between, matching how commentFor and sortEntries
+         * associate a block with its entry.
+         */
+        public EnvLine appendEntryWithComments (string key, string value, string[] commentRaws) {
+            this.ensureTrailingBlankLine ();
+            foreach (var raw in commentRaws) {
+                var comment = new EnvLine ();
+                comment.kind = EnvLineKind.COMMENT;
+                comment.raw = raw;
+                this.lines.append (comment);
+            }
+            var line = new EnvLine ();
+            line.kind = EnvLineKind.ENTRY;
+            line.key = key;
+            line.value = value;
+            line.dirty = true;
+            this.lines.append (line);
+            return line;
+        }
+
         public void removeLine (EnvLine line) {
             this.lines.remove (line);
         }

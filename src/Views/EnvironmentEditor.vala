@@ -89,7 +89,7 @@ namespace Views {
         private void onRemoveRequested (Views.EnvVariableRow row) {
             this.variableList.remove (row);
             this.rows.remove (row);
-            this.document.removeLine (row.line);
+            this.document.removeEntry (row.line);
             this.updateEmptyState ();
             this.refreshExampleSuggestions ();
         }

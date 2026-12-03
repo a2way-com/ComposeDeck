@@ -201,6 +201,35 @@ namespace Logic {
         }
 
         /*
+         * Removes an entry and the comment block shown with it (the
+         * contiguous COMMENT lines directly above it, the same block
+         * commentFor reports). Blank lines and everything else stay,
+         * so repeated add/remove cycles cannot accumulate orphan
+         * comments.
+         */
+        public void removeEntry (EnvLine line) {
+            int end = -1;
+            int index = 0;
+            foreach (var candidate in this.lines) {
+                if (candidate == line) {
+                    end = index;
+                    break;
+                }
+                index++;
+            }
+            if (end < 0) return;
+
+            int start = end;
+            while (start > 0 &&
+                    this.lines.nth_data (start - 1).kind == EnvLineKind.COMMENT) {
+                start--;
+            }
+            for (int i = end; i >= start; i--) {
+                this.lines.remove (this.lines.nth_data (i));
+            }
+        }
+
+        /*
          * Sorts the entries alphabetically by key. A comment block directly
          * above an entry moves with it; the file's leading comment block
          * stays at the top, and lines after the last entry stay at the

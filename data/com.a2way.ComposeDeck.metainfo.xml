@@ -51,6 +51,17 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.7.0" date="2026-12-03">
+      <description>
+        <p>Live progress for every action, declared images and ports for new apps, and smarter .env editing.</p>
+        <ul>
+          <li>Every app action streams live compose and engine output into the details page and overview, with copy and dismiss, replacing the spinner-only wait.</li>
+          <li>Compose services with no containers yet show their declared image and ports from the compose files with .env substitution, so never-run apps still show checkable rows and shortcut actions.</li>
+          <li>The environment editor suggests missing keys from .env.example and carries its comments, keeps each comment with its variable when sorting, and always ends the file with a single blank line.</li>
+          <li>Service port mappings hide unpublished container ports.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.6.0" date="2026-12-02">
       <description>
         <p>First Start works for new apps, failures explain themselves, and bind-mounted files stay owned by you.</p>

@@ -350,6 +350,172 @@ namespace Logic {
         }
 
         /*
+         * Compose-declared config for services that have no container
+         * yet (and for stopped containers that publish nothing): image
+         * and ports read from the compose files with .env substitution,
+         * so a never-run app still shows something checkable and its
+         * ports still offer Add shortcut.
+         */
+        private static HashTable<string, string> composeEnvMap (string appPath) {
+            var map = new HashTable<string, string> (str_hash, str_equal);
+            string? loadError;
+            var document = Logic.EnvDocument.load (Logic.EnvDocument.envPath (appPath), out loadError);
+            foreach (var line in document.entries ()) {
+                map.insert (line.key, line.value);
+            }
+            return map;
+        }
+
+        /*
+         * Removes a trailing " # comment" that is not inside single or
+         * double quotes, so compose scalars parse without their comment.
+         */
+        private static string stripComposeComment (string text) {
+            bool inSingle = false;
+            bool inDouble = false;
+            for (int i = 0; i < text.length; i++) {
+                char ch = text[i];
+                if (ch == '\'' && !inDouble) {
+                    if (i + 1 < text.length && text[i + 1] == '\'') {
+                        i++;
+                        continue;
+                    }
+                    inSingle = !inSingle;
+                } else if (ch == '"' && !inSingle) {
+                    if (i > 0 && text[i - 1] == '\\') continue;
+                    inDouble = !inDouble;
+                } else if (ch == '#' && !inSingle && !inDouble) {
+                    if (i > 0 && (text[i - 1] == ' ' || text[i - 1] == '\t')) {
+                        return text.substring (0, i).strip ();
+                    }
+                }
+            }
+            return text.strip ();
+        }
+
+        private static string unquoteComposeScalar (string text) {
+            string trimmed = text.strip ();
+            if (trimmed.length >= 2) {
+                if ((trimmed[0] == '"' && trimmed[trimmed.length - 1] == '"') ||
+                    (trimmed[0] == '\'' && trimmed[trimmed.length - 1] == '\'')) {
+                    return trimmed.substring (1, trimmed.length - 2);
+                }
+            }
+            return trimmed;
+        }
+
+        /*
+         * Expands $VAR, ${VAR}, ${VAR:-default}, ${VAR-default},
+         * ${VAR:?err}, ${VAR?err}, ${VAR:+alt} and $$ from the app's
+         * .env values with the process environment as fallback.
+         */
+        private static string substituteComposeEnv (string text, HashTable<string, string> env) {
+            if (text == "" || text.index_of ("$") < 0) return text;
+            var output = new StringBuilder ();
+            int i = 0;
+            while (i < text.length) {
+                char ch = text[i];
+                if (ch != '$') {
+                    output.append_c (ch);
+                    i++;
+                    continue;
+                }
+                if (i + 1 < text.length && text[i + 1] == '$') {
+                    output.append_c ('$');
+                    i += 2;
+                    continue;
+                }
+                if (i + 1 < text.length && text[i + 1] == '{') {
+                    int end = text.index_of ("}", i + 2);
+                    if (end < 0) {
+                        output.append_c (ch);
+                        i++;
+                        continue;
+                    }
+                    string inner = text.substring (i + 2, end - (i + 2));
+                    int vn = 0;
+                    while (vn < inner.length) {
+                        char c = inner[vn];
+                        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                            (c >= '0' && c <= '9') || c == '_') {
+                            vn++;
+                        } else {
+                            break;
+                        }
+                    }
+                    string varName = inner.substring (0, vn);
+                    string rest = vn < inner.length ? inner.substring (vn) : "";
+                    string? stored = null;
+                    if (env.contains (varName)) stored = env.lookup (varName);
+                    else stored = Environment.get_variable (varName);
+                    string currentValue = stored ?? "";
+                    string replacement = currentValue;
+                    if (rest.has_prefix (":-")) {
+                        string dflt = rest.substring (2);
+                        if (replacement == "") {
+                            replacement = ComposeDeck.substituteComposeEnv (dflt, env);
+                        }
+                    } else if (rest.has_prefix ("-")) {
+                        string dflt = rest.substring (1);
+                        if (stored == null) {
+                            replacement = ComposeDeck.substituteComposeEnv (dflt, env);
+                        }
+                    } else if (rest.has_prefix (":+") || rest.has_prefix ("+")) {
+                        int plus = rest.index_of ("+");
+                        string alt = plus >= 0 ? rest.substring (plus + 1) : "";
+                        bool useColon = rest.has_prefix (":");
+                        bool isSet = stored != null;
+                        bool nonEmpty = currentValue != "";
+                        if ((useColon && nonEmpty) || (!useColon && isSet)) {
+                            replacement = ComposeDeck.substituteComposeEnv (alt, env);
+                        } else {
+                            replacement = "";
+                        }
+                    } else if (rest.has_prefix (":?") || rest.has_prefix ("?")) {
+                        // Ignore the error text; use the value or empty.
+                    }
+                    output.append (replacement);
+                    i = end + 1;
+                    continue;
+                } else {
+                    int j = i + 1;
+                    while (j < text.length) {
+                        char c = text[j];
+                        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                            (c >= '0' && c <= '9') || c == '_') {
+                            j++;
+                        } else {
+                            break;
+                        }
+                    }
+                    if (j == i + 1) {
+                        output.append_c (ch);
+                        i++;
+                        continue;
+                    }
+                    string varName = text.substring (i + 1, j - (i + 1));
+                    string? stored = null;
+                    if (env.contains (varName)) stored = env.lookup (varName);
+                    else stored = Environment.get_variable (varName);
+                    output.append (stored ?? "");
+                    i = j;
+                    continue;
+                }
+            }
+            return output.str;
+        }
+
+        /*
+         * One compose scalar with comment stripping, env expansion
+         * and quote removal.
+         */
+        private static string parseComposeScalar (string raw, HashTable<string, string> env) {
+            string noComment = ComposeDeck.stripComposeComment (raw);
+            string substituted = ComposeDeck.substituteComposeEnv (noComment, env);
+            return ComposeDeck.unquoteComposeScalar (substituted.strip ());
+        }
+
+        /*
          * A Podman-only override document passed on stdin (-f -) so the
          * shared compose file stays free of engine-specific keys. Carries
          * keep-id for every declared service so bind-mounted project files

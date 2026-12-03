@@ -18,6 +18,21 @@ stack in your apps folder (`~/Apps` by default) becomes an app with its own
 status, services, logs, and start/stop/restart lifecycle. State is read from
 the Podman or Docker API, so each app reflects what is actually running.
 
+## Try it with sample apps
+
+Three small, self-contained compose apps to try ComposeDeck with — each is its own repository with no dependencies beyond its pinned image:
+
+- [FreshRSS](https://github.com/budhajeewa/composeapp-FreshRSS) — self-hosted feed reader with a web setup wizard.
+- [Memos](https://github.com/budhajeewa/composeapp-Memos) — lightweight notes with Markdown and tags.
+- [Uptime Kuma](https://github.com/budhajeewa/composeapp-UptimeKuma) — uptime monitor with setup-on-first-visit.
+
+For example, to try Memos, clone it into your apps folder, copy its `.env.example` to `.env`, and press Start in ComposeDeck:
+
+```sh
+git clone https://github.com/budhajeewa/composeapp-Memos.git ~/Apps/Memos
+cp ~/Apps/Memos/.env.example ~/Apps/Memos/.env
+```
+
 ## Requirements
 
 - Flatpak, with the Flathub remote available for the GNOME runtime.

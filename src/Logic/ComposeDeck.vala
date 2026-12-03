@@ -515,6 +515,100 @@ namespace Logic {
             return ComposeDeck.unquoteComposeScalar (substituted.strip ());
         }
 
+        private static bool isLongPortKey (string key) {
+            return key == "target" || key == "published" || key == "host_ip" ||
+                key == "protocol" || key == "mode" || key == "app_protocol";
+        }
+
+        private static bool portExists (AppService service, AppPort port) {
+            foreach (var existing in service.ports) {
+                if (existing.publicPort == port.publicPort &&
+                    existing.privatePort == port.privatePort &&
+                    existing.protocol == port.protocol) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /*
+         * Short-syntax port ("8080:80", "127.0.0.1:8080:80/tcp",
+         * "${PORT_WEB}:80", "80"). Ranges keep their first port; a
+         * non-numeric host (an IP in a two-part entry) means no
+         * published port. Null when the container port is unusable.
+         */
+        private static AppPort? parseShortPort (string raw, HashTable<string, string> env) {
+            string noComment = ComposeDeck.stripComposeComment (raw).strip ();
+            if (noComment == "") return null;
+            string substituted = ComposeDeck.substituteComposeEnv (noComment, env).strip ();
+            string text = ComposeDeck.unquoteComposeScalar (substituted.strip ());
+            if (text == "") return null;
+            string proto = "tcp";
+            int slash = text.last_index_of ("/");
+            if (slash >= 0) {
+                proto = text.substring (slash + 1).strip ().down ();
+                text = text.substring (0, slash).strip ();
+                if (proto == "") proto = "tcp";
+            }
+            string[] parts = text.split (":");
+            string hostPart = "";
+            string contPart = "";
+            if (parts.length == 1) {
+                contPart = parts[0].strip ();
+            } else if (parts.length == 2) {
+                hostPart = parts[0].strip ();
+                contPart = parts[1].strip ();
+            } else if (parts.length >= 3) {
+                hostPart = parts[parts.length - 2].strip ();
+                contPart = parts[parts.length - 1].strip ();
+            } else {
+                return null;
+            }
+            int dash = hostPart.index_of ("-");
+            if (dash >= 0) hostPart = hostPart.substring (0, dash).strip ();
+            dash = contPart.index_of ("-");
+            if (dash >= 0) contPart = contPart.substring (0, dash).strip ();
+            int priv = 0;
+            if (!int.try_parse (contPart, out priv)) return null;
+            int pub = 0;
+            if (hostPart != "") {
+                if (!int.try_parse (hostPart, out pub)) pub = 0;
+            }
+            if (priv <= 0 || priv > 65535) return null;
+            if (pub < 0 || pub > 65535) pub = 0;
+            return new AppPort (pub, priv, proto);
+        }
+
+        /*
+         * Long-syntax port ({target, published, protocol}) with env
+         * expansion. Null when the target is unusable.
+         */
+        private static AppPort? buildLongPort (HashTable<string, string> fields, HashTable<string, string> env) {
+            if (!fields.contains ("target")) return null;
+            string targetRaw = fields.lookup ("target");
+            string publishedRaw = fields.contains ("published") ? fields.lookup ("published") : "";
+            string protocolRaw = fields.contains ("protocol") ? fields.lookup ("protocol") : "tcp";
+            string targetText = ComposeDeck.unquoteComposeScalar (
+                ComposeDeck.substituteComposeEnv (
+                    ComposeDeck.stripComposeComment (targetRaw).strip (), env).strip ());
+            string publishedText = ComposeDeck.unquoteComposeScalar (
+                ComposeDeck.substituteComposeEnv (
+                    ComposeDeck.stripComposeComment (publishedRaw).strip (), env).strip ());
+            string proto = ComposeDeck.unquoteComposeScalar (
+                ComposeDeck.substituteComposeEnv (
+                    ComposeDeck.stripComposeComment (protocolRaw).strip (), env).strip ()).down ();
+            if (proto == "") proto = "tcp";
+            int priv = 0;
+            if (!int.try_parse (targetText.strip (), out priv)) return null;
+            int pub = 0;
+            if (publishedText != "") {
+                if (!int.try_parse (publishedText.strip (), out pub)) pub = 0;
+            }
+            if (priv <= 0 || priv > 65535) return null;
+            if (pub < 0 || pub > 65535) pub = 0;
+            return new AppPort (pub, priv, proto);
+        }
+
         /*
          * A Podman-only override document passed on stdin (-f -) so the
          * shared compose file stays free of engine-specific keys. Carries

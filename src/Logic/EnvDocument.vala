@@ -203,9 +203,10 @@ namespace Logic {
         /*
          * Removes an entry and the comment block shown with it (the
          * contiguous COMMENT lines directly above it, the same block
-         * commentFor reports). Blank lines and everything else stay,
-         * so repeated add/remove cycles cannot accumulate orphan
-         * comments.
+         * commentFor reports), plus the blank separator above that
+         * block. Blank lines and everything else stay, so repeated
+         * add/remove cycles cannot accumulate orphan comments or
+         * stacked blank lines.
          */
         public void removeEntry (EnvLine line) {
             int end = -1;
@@ -224,8 +225,16 @@ namespace Logic {
                     this.lines.nth_data (start - 1).kind == EnvLineKind.COMMENT) {
                 start--;
             }
+            while (start > 0 &&
+                    this.lines.nth_data (start - 1).kind == EnvLineKind.BLANK) {
+                start--;
+            }
             for (int i = end; i >= start; i--) {
                 this.lines.remove (this.lines.nth_data (i));
+            }
+            while (this.lines.length () > 0 &&
+                    this.lines.nth_data (0).kind == EnvLineKind.BLANK) {
+                this.lines.remove (this.lines.nth_data (0));
             }
         }
 
@@ -310,9 +319,16 @@ namespace Logic {
 
         /*
          * Dotenv files end with a blank line so an entry appended later
-         * cannot inherit a trailing comment block.
+         * cannot inherit a trailing comment block. Any stack of trailing
+         * blank lines collapses to exactly one, so earlier edits or hand
+         * edits cannot accumulate empties at the end of the file.
          */
         private void ensureTrailingBlankLine () {
+            while (this.lines.length () > 1 &&
+                    this.lines.nth_data (this.lines.length () - 1).kind == EnvLineKind.BLANK &&
+                    this.lines.nth_data (this.lines.length () - 2).kind == EnvLineKind.BLANK) {
+                this.lines.remove (this.lines.nth_data (this.lines.length () - 1));
+            }
             if (this.lines.length () == 0) return;
             if (this.lines.nth_data (this.lines.length () - 1).kind ==
                 EnvLineKind.BLANK) {
@@ -334,7 +350,13 @@ namespace Logic {
                 first = false;
             }
             if (!first) text.append_c ('\n');
-            return text.str;
+            // Last line of defense: the file must end with exactly one
+            // blank line, no matter how the lines above came to be.
+            string rendered = text.str;
+            while (rendered.has_suffix ("\n\n\n")) {
+                rendered = rendered.substring (0, rendered.length - 1);
+            }
+            return rendered;
         }
 
         public static bool isValidKey (string key) {

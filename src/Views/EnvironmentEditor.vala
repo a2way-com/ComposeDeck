@@ -13,6 +13,9 @@ namespace Views {
     public class EnvironmentEditor : Adw.Dialog {
         [GtkChild] private unowned Gtk.ListBox variableList;
         [GtkChild] private unowned Gtk.Button addButton;
+        [GtkChild] private unowned Gtk.Box exampleBox;
+        [GtkChild] private unowned Gtk.DropDown exampleDropDown;
+        [GtkChild] private unowned Gtk.Button exampleAddButton;
         [GtkChild] private unowned Gtk.Button cancelButton;
         [GtkChild] private unowned Gtk.Button saveButton;
         [GtkChild] private unowned Gtk.CheckButton applyCheck;
@@ -24,6 +27,8 @@ namespace Views {
         private Logic.ComposeApp app;
         private Logic.EnvDocument document;
         private List<Views.EnvVariableRow> rows = new List<Views.EnvVariableRow> ();
+        private string[] exampleKeys = {};
+        private string[] exampleValues = {};
 
         public EnvironmentEditor (Logic.ComposeApp app) {
             this.app = app;
@@ -42,6 +47,7 @@ namespace Views {
             this.cancelButton.clicked.connect (() => this.close ());
             this.saveButton.clicked.connect (this.onSaveClicked);
             this.addButton.clicked.connect (this.onAddClicked);
+            this.exampleAddButton.clicked.connect (this.onExampleAddClicked);
 
             bool hasContainers = false;
             foreach (var service in app.services) {
@@ -66,6 +72,7 @@ namespace Views {
                 this.appendRow (line);
             }
             this.updateEmptyState ();
+            this.refreshExampleSuggestions ();
         }
 
         private Views.EnvVariableRow appendRow (Logic.EnvLine line) {
@@ -81,6 +88,7 @@ namespace Views {
             this.rows.remove (row);
             this.document.removeLine (row.line);
             this.updateEmptyState ();
+            this.refreshExampleSuggestions ();
         }
 
         private void onAddClicked () {
@@ -92,7 +100,82 @@ namespace Views {
             var line = this.document.appendEntry ("", "");
             var row = this.appendRow (line);
             this.updateEmptyState ();
+            this.refreshExampleSuggestions ();
             row.grabKeyFocus ();
+        }
+
+        /*
+         * Rebuilds the .env.example picker from keys the example
+         * declares but the .env file does not have yet. Hidden when
+         * there is no example file or nothing is missing.
+         */
+        private void refreshExampleSuggestions () {
+            this.exampleKeys = {};
+            this.exampleValues = {};
+
+            string examplePath = Logic.EnvDocument.examplePath (this.app.path);
+            if (GLib.File.new_for_path (examplePath).query_exists ()) {
+                string? loadError;
+                var example = Logic.EnvDocument.load (examplePath, out loadError);
+                if (loadError == null) {
+                    var present = new GLib.HashTable<string, bool> (str_hash, str_equal);
+                    foreach (var line in this.document.entries ()) {
+                        present.insert (line.key, true);
+                    }
+                    var seen = new GLib.HashTable<string, bool> (str_hash, str_equal);
+                    foreach (var line in example.entries ()) {
+                        if (line.key == "" || present.contains (line.key)) continue;
+                        if (seen.contains (line.key)) continue;
+                        seen.insert (line.key, true);
+                        this.exampleKeys += line.key;
+                        this.exampleValues += line.value;
+                    }
+                }
+            }
+
+            if (this.exampleKeys.length == 0) {
+                this.exampleBox.set_visible (false);
+                return;
+            }
+
+            string[] labels = {};
+            for (int i = 0; i < this.exampleKeys.length; i++) {
+                string preview = this.exampleValues[i].strip ();
+                if (preview.length > 40) {
+                    preview = preview.substring (0, 40) + "…";
+                }
+                labels += preview != ""
+                    ? "%s — %s".printf (this.exampleKeys[i], preview)
+                    : this.exampleKeys[i];
+            }
+            this.exampleDropDown.set_model (new Gtk.StringList (labels));
+            this.exampleDropDown.set_selected (0);
+            this.exampleBox.set_visible (true);
+        }
+
+        /*
+         * Adds the selected .env.example key with its default value.
+         */
+        private void onExampleAddClicked () {
+            if (!this.commitRows ()) {
+                this.toastOverlay.add_toast (new Adw.Toast ("Fix the highlighted names first."));
+                return;
+            }
+
+            int index = (int) this.exampleDropDown.get_selected ();
+            if (index < 0 || index >= this.exampleKeys.length) return;
+            string key = this.exampleKeys[index];
+            if (this.document.entryFor (key) != null) {
+                this.toastOverlay.add_toast (
+                    new Adw.Toast ("%s is already added.".printf (key)));
+                this.refreshExampleSuggestions ();
+                return;
+            }
+
+            var line = this.document.appendEntry (key, this.exampleValues[index]);
+            this.appendRow (line);
+            this.updateEmptyState ();
+            this.refreshExampleSuggestions ();
         }
 
         /*

@@ -47,6 +47,14 @@ namespace Logic {
             return appPath + "/.env";
         }
 
+        /*
+         * The example file authors ship next to the compose file with
+         * the keys a project expects and their default values.
+         */
+        public static string examplePath (string appPath) {
+            return appPath + "/.env.example";
+        }
+
         public static EnvDocument load (string path, out string? error) {
             error = null;
             var document = new EnvDocument ();

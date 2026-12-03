@@ -1049,13 +1049,39 @@ namespace Logic {
 
         /*
          * Marks a user-triggered app action as running. The details page
-         * renders its spinner and button visibility from this flag.
+         * renders its spinner and button visibility from this flag, and
+         * the progress log renders title and streamed lines from it.
+         * appLabel scopes the log: an app name for single-app actions,
+         * "" for bulk actions shown everywhere.
          */
-        private static void beginAppAction () {
+        private static void beginAppAction (string title, string appLabel) {
             ComposeDeck.state.actionInProgress = true;
+            ComposeDeck.state.actionTitle = title;
+            ComposeDeck.state.actionApp = appLabel;
+            ComposeDeck.state.actionLog = "";
             ComposeDeck.state.actionError = null;
             ComposeDeck.state.actionSuccess = null;
             ComposeDeck.state.changed();
+        }
+
+        /*
+         * Forwards one worker-thread log line to the GTK main thread,
+         * where it is appended to State and surfaced via
+         * action_log_changed without rebuilding the service list.
+         */
+        private static void pushLog (string line) {
+            string text = line;
+            GLib.MainContext.default ().invoke (() => {
+                ComposeDeck.state.appendActionLog (text);
+                return false;
+            });
+        }
+
+        private static ComposeService.LogLineFunc makeLogger () {
+            ComposeService.LogLineFunc logger = (line) => {
+                ComposeDeck.pushLog (line);
+            };
+            return logger;
         }
 
         /*
@@ -1072,6 +1098,11 @@ namespace Logic {
                 ComposeDeck.applyApps ((owned) apps, failedPaths, reachable);
                 ComposeDeck.state.actionError = error;
                 ComposeDeck.state.actionSuccess = success;
+                if (error != null) {
+                    ComposeDeck.state.appendActionLog ("Failed: %s".printf (error));
+                } else if (success != null) {
+                    ComposeDeck.state.appendActionLog (success);
+                }
 
                 int64 elapsedMs = (GLib.get_monotonic_time() - startedAt) / 1000;
                 int64 minVisibleMs = 700;
@@ -1116,12 +1147,15 @@ namespace Logic {
 
         public static void startApp (ComposeApp app) {
             if (ComposeDeck.state.actionInProgress) return;
-            ComposeDeck.beginAppAction();
+            string appName = app.name;
+            string appPath = app.path;
+            ComposeDeck.beginAppAction ("Starting %s…".printf (appName), appName);
 
             int64 startedAt = GLib.get_monotonic_time();
             GLib.Thread.create<int> (() => {
                 var failed = new List<string> ();
                 bool changed = false;
+                var logger = ComposeDeck.makeLogger ();
 
                 bool hasMissing = app.services.length () == 0;
                 foreach (var service in app.services) {
@@ -1134,23 +1168,28 @@ namespace Logic {
                 string? composeDetail = null;
                 string? apiDetail = null;
                 if (hasMissing) {
-                    changed = ComposeService.composeUp (app.path, out composeDetail);
-                    if (!changed) failed.append (app.name);
+                    ComposeDeck.pushLog ("Starting %s via compose…".printf (appName));
+                    changed = ComposeService.composeUp (appPath, out composeDetail, logger);
+                    if (!changed) failed.append (appName);
                 } else {
                     foreach (var service in app.services) {
                         if (!service.running) {
+                            ComposeDeck.pushLog ("Starting %s…".printf (service.name));
                             string? detail = null;
                             if (ComposeService.startContainer (service.containerName, out detail)) {
                                 changed = true;
+                                ComposeDeck.pushLog ("Started %s.".printf (service.name));
                             } else {
                                 failed.append (service.name);
                                 if (apiDetail == null) apiDetail = detail;
+                                ComposeDeck.pushLog ("Failed to start %s%s".printf (
+                                    service.name, detail != null ? ": %s".printf (detail) : ""));
                             }
                         }
                     }
                 }
 
-                string? success = changed ? "Started %s".printf (app.name) : null;
+                string? success = changed ? "Started %s".printf (appName) : null;
                 string? failureDetail = composeDetail != null ? composeDetail : apiDetail;
                 ComposeDeck.finishAppAction (startedAt, ComposeDeck.withDetail (ComposeDeck.formatFailures ("start", failed), failureDetail), success);
                 return 0;
@@ -1159,7 +1198,8 @@ namespace Logic {
 
         public static void stopApp (ComposeApp app) {
             if (ComposeDeck.state.actionInProgress) return;
-            ComposeDeck.beginAppAction();
+            string appName = app.name;
+            ComposeDeck.beginAppAction ("Stopping %s…".printf (appName), appName);
 
             int64 startedAt = GLib.get_monotonic_time();
             GLib.Thread.create<int> (() => {
@@ -1168,16 +1208,20 @@ namespace Logic {
                 bool changed = false;
                 foreach (var service in app.services) {
                     if (service.running) {
+                        ComposeDeck.pushLog ("Stopping %s…".printf (service.name));
                         string? detail = null;
                         if (ComposeService.stopContainer (service.containerName, out detail)) {
                             changed = true;
+                            ComposeDeck.pushLog ("Stopped %s.".printf (service.name));
                         } else {
                             failed.append (service.name);
                             if (apiDetail == null) apiDetail = detail;
+                            ComposeDeck.pushLog ("Failed to stop %s%s".printf (
+                                service.name, detail != null ? ": %s".printf (detail) : ""));
                         }
                     }
                 }
-                string? success = changed ? "Stopped %s".printf (app.name) : null;
+                string? success = changed ? "Stopped %s".printf (appName) : null;
                 ComposeDeck.finishAppAction (startedAt, ComposeDeck.withDetail (ComposeDeck.formatFailures ("stop", failed), apiDetail), success);
                 return 0;
             }, false);
@@ -1185,12 +1229,15 @@ namespace Logic {
 
         public static void restartApp (ComposeApp app) {
             if (ComposeDeck.state.actionInProgress) return;
-            ComposeDeck.beginAppAction();
+            string appName = app.name;
+            string appPath = app.path;
+            ComposeDeck.beginAppAction ("Restarting %s…".printf (appName), appName);
 
             int64 startedAt = GLib.get_monotonic_time();
             GLib.Thread.create<int> (() => {
                 var failed = new List<string> ();
                 bool changed = false;
+                var logger = ComposeDeck.makeLogger ();
 
                 bool hasMissing = app.services.length () == 0;
                 foreach (var service in app.services) {
@@ -1203,20 +1250,25 @@ namespace Logic {
                 string? composeDetail = null;
                 string? apiDetail = null;
                 if (hasMissing) {
-                    changed = ComposeService.composeUp (app.path, out composeDetail);
-                    if (!changed) failed.append (app.name);
+                    ComposeDeck.pushLog ("Recreating missing containers via compose…");
+                    changed = ComposeService.composeUp (appPath, out composeDetail, logger);
+                    if (!changed) failed.append (appName);
                 } else {
                     foreach (var service in app.services) {
+                        ComposeDeck.pushLog ("Restarting %s…".printf (service.name));
                         string? detail = null;
                         if (ComposeService.restartContainer (service.containerName, out detail)) {
                             changed = true;
+                            ComposeDeck.pushLog ("Restarted %s.".printf (service.name));
                         } else {
                             failed.append (service.name);
                             if (apiDetail == null) apiDetail = detail;
+                            ComposeDeck.pushLog ("Failed to restart %s%s".printf (
+                                service.name, detail != null ? ": %s".printf (detail) : ""));
                         }
                     }
                 }
-                string? success = changed ? "Restarted %s".printf (app.name) : null;
+                string? success = changed ? "Restarted %s".printf (appName) : null;
                 string? failureDetail = composeDetail != null ? composeDetail : apiDetail;
                 ComposeDeck.finishAppAction (startedAt, ComposeDeck.withDetail (ComposeDeck.formatFailures ("restart", failed), failureDetail), success);
                 return 0;
@@ -1230,17 +1282,21 @@ namespace Logic {
          */
         public static void recreateApp (ComposeApp app) {
             if (ComposeDeck.state.actionInProgress) return;
-            ComposeDeck.beginAppAction();
+            string appName = app.name;
+            string appPath = app.path;
+            ComposeDeck.beginAppAction ("Recreating %s…".printf (appName), appName);
 
             int64 startedAt = GLib.get_monotonic_time();
             GLib.Thread.create<int> (() => {
+                ComposeDeck.pushLog ("Recreating %s via compose…".printf (appName));
+                var logger = ComposeDeck.makeLogger ();
                 string? detail = null;
-                bool recreated = ComposeService.composeRecreate (app.path, out detail);
+                bool recreated = ComposeService.composeRecreate (appPath, out detail, logger);
                 string? error = recreated
                     ? null
-                    : ComposeDeck.withDetail ("Failed to recreate %s".printf (app.name), detail);
+                    : ComposeDeck.withDetail ("Failed to recreate %s".printf (appName), detail);
                 string? success = recreated
-                    ? "Recreated %s".printf (app.name)
+                    ? "Recreated %s".printf (appName)
                     : null;
                 ComposeDeck.finishAppAction (startedAt, error, success);
                 return 0;
@@ -1253,17 +1309,21 @@ namespace Logic {
          */
         public static void rebuildApp (ComposeApp app) {
             if (ComposeDeck.state.actionInProgress) return;
-            ComposeDeck.beginAppAction();
+            string appName = app.name;
+            string appPath = app.path;
+            ComposeDeck.beginAppAction ("Rebuilding %s…".printf (appName), appName);
 
             int64 startedAt = GLib.get_monotonic_time();
             GLib.Thread.create<int> (() => {
+                ComposeDeck.pushLog ("Rebuilding %s via compose (this can take a while)…".printf (appName));
+                var logger = ComposeDeck.makeLogger ();
                 string? detail = null;
-                bool rebuilt = ComposeService.composeRebuild (app.path, out detail);
+                bool rebuilt = ComposeService.composeRebuild (appPath, out detail, logger);
                 string? error = rebuilt
                     ? null
-                    : ComposeDeck.withDetail ("Failed to rebuild %s".printf (app.name), detail);
+                    : ComposeDeck.withDetail ("Failed to rebuild %s".printf (appName), detail);
                 string? success = rebuilt
-                    ? "Rebuilt and recreated %s".printf (app.name)
+                    ? "Rebuilt and recreated %s".printf (appName)
                     : null;
                 ComposeDeck.finishAppAction (startedAt, error, success);
                 return 0;
@@ -1276,17 +1336,21 @@ namespace Logic {
          */
         public static void teardownApp (ComposeApp app) {
             if (ComposeDeck.state.actionInProgress) return;
-            ComposeDeck.beginAppAction();
+            string appName = app.name;
+            string appPath = app.path;
+            ComposeDeck.beginAppAction ("Restarting %s from scratch…".printf (appName), appName);
 
             int64 startedAt = GLib.get_monotonic_time();
             GLib.Thread.create<int> (() => {
+                ComposeDeck.pushLog ("Tearing down %s…".printf (appName));
+                var logger = ComposeDeck.makeLogger ();
                 string? detail = null;
-                bool restarted = ComposeService.composeTeardown (app.path, out detail);
+                bool restarted = ComposeService.composeTeardown (appPath, out detail, logger);
                 string? error = restarted
                     ? null
-                    : ComposeDeck.withDetail ("Failed to restart %s from scratch".printf (app.name), detail);
+                    : ComposeDeck.withDetail ("Failed to restart %s from scratch".printf (appName), detail);
                 string? success = restarted
-                    ? "Restarted %s from scratch".printf (app.name)
+                    ? "Restarted %s from scratch".printf (appName)
                     : null;
                 ComposeDeck.finishAppAction (startedAt, error, success);
                 return 0;
@@ -1342,15 +1406,18 @@ namespace Logic {
          */
         public static void removeOrphans (ComposeApp app) {
             if (ComposeDeck.state.actionInProgress) return;
-            ComposeDeck.beginAppAction();
+            string appName = app.name;
+            string appPath = app.path;
+            ComposeDeck.beginAppAction ("Removing orphans from %s…".printf (appName), appName);
 
             int64 startedAt = GLib.get_monotonic_time();
             GLib.Thread.create<int> (() => {
+                ComposeDeck.pushLog ("Checking %s for orphan containers…".printf (appName));
                 var failed = new List<string> ();
                 int removed = 0;
                 int orphanCount = 0;
 
-                var declared = ComposeDeck.scanServiceNames (app.path);
+                var declared = ComposeDeck.scanServiceNames (appPath);
                 var declaredNames = new HashTable<string, bool> (str_hash, str_equal);
                 foreach (var name in declared) declaredNames.insert (name, true);
 
@@ -1361,24 +1428,28 @@ namespace Logic {
                 if (declared.length() > 0) {
                     string? sock = ComposeService.activeSocketPath ();
                     if (sock == null && !ComposeService.ensureService ()) {
-                        queryError = "Could not query containers for %s".printf(app.name);
+                        queryError = "Could not query containers for %s".printf(appName);
                     } else {
                         bool queryOk = false;
                         var all = ComposeService.listContainers (ComposeService.activeSocketPath (), out queryOk);
                         if (!queryOk) {
-                            queryError = "Could not query containers for %s".printf(app.name);
+                            queryError = "Could not query containers for %s".printf(appName);
                         } else {
-                            var services = ComposeDeck.selectAppContainers (all, app.path);
+                            var services = ComposeDeck.selectAppContainers (all, appPath);
                             foreach (var service in services) {
                                 if (service.containerName == "") continue;
                                 if (declaredNames.contains(service.name)) continue;
                                 orphanCount++;
+                                ComposeDeck.pushLog ("Removing orphan %s…".printf (service.name));
                                 string? detail = null;
                                 if (ComposeService.removeContainer(service.containerName, out detail)) {
                                     removed++;
+                                    ComposeDeck.pushLog ("Removed orphan %s.".printf (service.name));
                                 } else {
                                     failed.append(service.name);
                                     if (apiDetail == null) apiDetail = detail;
+                                    ComposeDeck.pushLog ("Failed to remove %s%s".printf (
+                                        service.name, detail != null ? ": %s".printf (detail) : ""));
                                 }
                             }
                         }
@@ -1392,10 +1463,10 @@ namespace Logic {
                 if (error != null) {
                     success = null;
                 } else if (orphanCount == 0) {
-                    success = "No orphan containers found in %s".printf(app.name);
+                    success = "No orphan containers found in %s".printf(appName);
                 } else if (removed > 0) {
                     success = "Removed %d orphan%s from %s".printf(
-                        removed, removed == 1 ? "" : "s", app.name);
+                        removed, removed == 1 ? "" : "s", appName);
                 }
                 ComposeDeck.finishAppAction(startedAt, error, success);
                 return 0;
@@ -1459,10 +1530,13 @@ namespace Logic {
          */
         public static void allocateAppPorts (ComposeApp app) {
             if (ComposeDeck.state.actionInProgress) return;
-            ComposeDeck.beginAppAction();
+            string appName = app.name;
+            string appPath = app.path;
+            ComposeDeck.beginAppAction ("Allocating ports for %s…".printf (appName), appName);
 
             int64 startedAt = GLib.get_monotonic_time();
             GLib.Thread.create<int> (() => {
+                ComposeDeck.pushLog ("Scanning ports for %s…".printf (appName));
                 string? error = null;
                 string? success = null;
 
@@ -1471,7 +1545,7 @@ namespace Logic {
                 // containers count too: they can be restarted later.
                 var taken = new HashTable<string, bool> (str_hash, str_equal);
                 foreach (var other in ComposeDeck.state.apps) {
-                    if (other.path == app.path) continue;
+                    if (other.path == appPath) continue;
                     string? loadError;
                     var otherEnv = Logic.EnvDocument.load (Logic.EnvDocument.envPath (other.path), out loadError);
                     foreach (var line in otherEnv.entries ()) {
@@ -1493,7 +1567,7 @@ namespace Logic {
                 var keys = new GLib.List<string> ();
                 var seen = new HashTable<string, bool> (str_hash, str_equal);
                 string? envError;
-                var document = Logic.EnvDocument.load (Logic.EnvDocument.envPath (app.path), out envError);
+                var document = Logic.EnvDocument.load (Logic.EnvDocument.envPath (appPath), out envError);
                 if (envError != null) {
                     error = "Could not read .env: %s".printf (envError);
                     ComposeDeck.finishAppAction (startedAt, error, null);
@@ -1559,6 +1633,9 @@ namespace Logic {
                     ComposeDeck.finishAppAction (startedAt, ComposeDeck.state.actionError, null);
                     return 0;
                 }
+                foreach (var assignment in assigned) {
+                    ComposeDeck.pushLog ("Allocated %s.".printf (assignment));
+                }
 
                 // Dormant apps may still own containers baked with the old
                 // bindings; Start would revive those instead of creating
@@ -1569,6 +1646,7 @@ namespace Logic {
                     string? apiDetail = null;
                     foreach (var svc in app.services) {
                         if (svc.containerName == "") continue;
+                        ComposeDeck.pushLog ("Removing stale %s…".printf (svc.name));
                         string? detail = null;
                         if (ComposeService.removeContainer (svc.containerName, out detail)) {
                             cleaned = true;
@@ -1588,9 +1666,11 @@ namespace Logic {
                     }
                 }
                 if (error == null && changed && app.running) {
+                    ComposeDeck.pushLog ("Recreating %s so new ports apply…".printf (appName));
+                    var logger = ComposeDeck.makeLogger ();
                     string? detail = null;
-                    if (!ComposeService.composeRecreate (app.path, out detail)) {
-                        error = ComposeDeck.withDetail ("Allocated ports but failed to recreate %s.".printf (app.name), detail);
+                    if (!ComposeService.composeRecreate (appPath, out detail, logger)) {
+                        error = ComposeDeck.withDetail ("Allocated ports but failed to recreate %s.".printf (appName), detail);
                     }
                 }
                 if (error == null && changed) {
@@ -1600,14 +1680,14 @@ namespace Logic {
                         summary.append (assignment);
                     }
                     if (app.running) {
-                        success = "Allocated ports and recreated %s: %s.".printf (app.name, summary.str);
+                        success = "Allocated ports and recreated %s: %s.".printf (appName, summary.str);
                     } else if (cleaned) {
-                        success = "Allocated ports for %s: %s. Old containers removed; applies on next start.".printf (app.name, summary.str);
+                        success = "Allocated ports for %s: %s. Old containers removed; applies on next start.".printf (appName, summary.str);
                     } else {
-                        success = "Allocated ports for %s: %s. Applies on next start.".printf (app.name, summary.str);
+                        success = "Allocated ports for %s: %s. Applies on next start.".printf (appName, summary.str);
                     }
                 } else if (error == null) {
-                    success = "All ports for %s are already free.".printf (app.name);
+                    success = "All ports for %s are already free.".printf (appName);
                 }
                 ComposeDeck.finishAppAction (startedAt, error, success);
                 return 0;
@@ -1616,14 +1696,17 @@ namespace Logic {
 
         public static void startAllApps () {
             if (ComposeDeck.state.actionInProgress) return;
-            ComposeDeck.beginAppAction();
+            ComposeDeck.beginAppAction ("Starting all apps…", "");
 
             int64 startedAt = GLib.get_monotonic_time();
             GLib.Thread.create<int> (() => {
                 var failed = new List<string> ();
                 string? firstDetail = null;
                 int affected = 0;
+                var logger = ComposeDeck.makeLogger ();
                 foreach (var app in ComposeDeck.state.apps) {
+                    string appName = app.name;
+                    string appPath = app.path;
                     bool changed = false;
 
                     bool hasMissing = app.services.length () == 0;
@@ -1635,15 +1718,19 @@ namespace Logic {
                     }
 
                     if (hasMissing) {
+                        ComposeDeck.pushLog ("Starting %s via compose…".printf (appName));
                         string? detail = null;
-                        changed = ComposeService.composeUp (app.path, out detail);
+                        changed = ComposeService.composeUp (appPath, out detail, logger);
                         if (!changed) {
-                            failed.append (app.name);
+                            failed.append (appName);
                             if (firstDetail == null) firstDetail = detail;
+                        } else {
+                            ComposeDeck.pushLog ("Started %s.".printf (appName));
                         }
                     } else {
                         foreach (var service in app.services) {
                             if (!service.running) {
+                                ComposeDeck.pushLog ("Starting %s (%s)…".printf (service.name, appName));
                                 string? detail = null;
                                 if (ComposeService.startContainer (service.containerName, out detail)) {
                                     changed = true;
@@ -1666,7 +1753,7 @@ namespace Logic {
 
         public static void stopAllApps () {
             if (ComposeDeck.state.actionInProgress) return;
-            ComposeDeck.beginAppAction();
+            ComposeDeck.beginAppAction ("Stopping all apps…", "");
 
             int64 startedAt = GLib.get_monotonic_time();
             GLib.Thread.create<int> (() => {
@@ -1677,6 +1764,7 @@ namespace Logic {
                     bool changed = false;
                     foreach (var service in app.services) {
                         if (service.running) {
+                            ComposeDeck.pushLog ("Stopping %s (%s)…".printf (service.name, app.name));
                             string? detail = null;
                             if (ComposeService.stopContainer (service.containerName, out detail)) {
                                 changed = true;
@@ -1698,14 +1786,17 @@ namespace Logic {
 
         public static void restartAllApps () {
             if (ComposeDeck.state.actionInProgress) return;
-            ComposeDeck.beginAppAction();
+            ComposeDeck.beginAppAction ("Restarting all apps…", "");
 
             int64 startedAt = GLib.get_monotonic_time();
             GLib.Thread.create<int> (() => {
                 var failed = new List<string> ();
                 string? firstDetail = null;
                 int affected = 0;
+                var logger = ComposeDeck.makeLogger ();
                 foreach (var app in ComposeDeck.state.apps) {
+                    string appName = app.name;
+                    string appPath = app.path;
                     bool changed = false;
 
                     bool hasMissing = app.services.length () == 0;
@@ -1717,14 +1808,16 @@ namespace Logic {
                     }
 
                     if (hasMissing) {
+                        ComposeDeck.pushLog ("Starting %s via compose…".printf (appName));
                         string? detail = null;
-                        changed = ComposeService.composeUp (app.path, out detail);
+                        changed = ComposeService.composeUp (appPath, out detail, logger);
                         if (!changed) {
-                            failed.append (app.name);
+                            failed.append (appName);
                             if (firstDetail == null) firstDetail = detail;
                         }
                     } else {
                         foreach (var service in app.services) {
+                            ComposeDeck.pushLog ("Restarting %s (%s)…".printf (service.name, appName));
                             string? detail = null;
                             if (ComposeService.restartContainer (service.containerName, out detail)) {
                                 changed = true;

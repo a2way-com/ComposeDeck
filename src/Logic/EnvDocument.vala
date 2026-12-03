@@ -231,9 +231,10 @@ namespace Logic {
 
         /*
          * Sorts the entries alphabetically by key. A comment block directly
-         * above an entry moves with it; the file's leading comment block
-         * stays at the top, and lines after the last entry stay at the
-         * bottom.
+         * above an entry moves with it, including on the first entry; only
+         * a leading comment block separated from the entries by a blank
+         * line stays at the top as the file header. Lines after the last
+         * entry stay at the bottom.
          */
         public void sortEntries () {
             int headerEnd = 0;
@@ -244,6 +245,10 @@ namespace Logic {
             if (headerEnd > 0 && headerEnd < this.lines.length () &&
                 this.lines.nth_data (headerEnd).kind == EnvLineKind.BLANK) {
                 headerEnd++;
+            } else {
+                // Comments directly above the first entry belong to it,
+                // so sorting cannot strand them at the top.
+                headerEnd = 0;
             }
 
             int blockCount = 0;
@@ -293,6 +298,12 @@ namespace Logic {
             }
             for (int i = pendingStart; i < (int) this.lines.length (); i++) {
                 sorted.append (this.lines.nth_data (i));
+            }
+            // A separator that travelled with a reordered block must not
+            // become a leading blank line.
+            while (sorted.length () > 0 &&
+                    sorted.nth_data (0).kind == EnvLineKind.BLANK) {
+                sorted.remove (sorted.nth_data (0));
             }
             this.lines = (owned) sorted;
         }

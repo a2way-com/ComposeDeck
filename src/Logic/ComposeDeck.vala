@@ -166,6 +166,11 @@ namespace Logic {
                         }
                     }
 
+                    // Declared image and ports for services the engine
+                    // knows nothing about yet, so a never-run app still
+                    // shows checkable rows and shortcut actions.
+                    ComposeDeck.enrichDeclaredServices (path, services);
+
                     int runningCount = 0;
                     foreach (var svc in services) {
                         if (svc.running) runningCount++;
@@ -608,6 +613,286 @@ namespace Logic {
             if (pub < 0 || pub > 65535) pub = 0;
             return new AppPort (pub, priv, proto);
         }
+
+        /*
+         * Fills image and ports for services the engine knows nothing
+         * about yet (and for stopped containers that publish nothing)
+         * from the compose files. Existing engine values are never
+         * overwritten; declared values only fill the gaps.
+         */
+        private static void enrichDeclaredServices (string appPath, GLib.List<AppService> services) {
+            if (services.length () == 0) return;
+            var byName = new HashTable<string, AppService> (str_hash, str_equal);
+            var livePorts = new HashTable<string, bool> (str_hash, str_equal);
+            foreach (var svc in services) {
+                if (!byName.contains (svc.name)) byName.insert (svc.name, svc);
+                if (svc.ports.length () > 0) livePorts.insert (svc.name, true);
+            }
+            var env = ComposeDeck.composeEnvMap (appPath);
+            string? filePath = ComposeDeck.composeFilePath (appPath);
+            if (filePath == null) return;
+            foreach (var file in ComposeDeck.composeModelFiles (appPath, filePath)) {
+                ComposeDeck.parseComposeFileForEnrichment (file, env, byName, livePorts);
+            }
+        }
+
+        /*
+         * Reads one compose file's image:, build: and ports: for the
+         * services in byName. Best-effort YAML: indentation decides
+         * structure, quotes and ${VAR} are resolved, long-syntax ports
+         * are collected across their indented continuation lines.
+         * Services in livePorts already publish from the engine, so
+         * declared ports never mix with live ones.
+         */
+        private static void parseComposeFileForEnrichment (string file, HashTable<string, string> env, HashTable<string, AppService> byName, HashTable<string, bool> livePorts) {
+            try {
+                uint8[] raw;
+                string etag;
+                File.new_for_path (file).load_contents (null, out raw, out etag);
+                string text = (string) raw;
+                bool inServices = false;
+                int serviceIndent = -1;
+                string? current = null;
+                bool inPorts = false;
+                int portsIndent = -1;
+                bool inBuild = false;
+                int buildIndent = -1;
+                string buildContext = "";
+                HashTable<string, string>? pendingLong = null;
+                int pendingIndent = -1;
+
+                foreach (var line in text.split ("\n")) {
+                    string trimmed = line.strip ();
+                    if (trimmed == "" || trimmed.has_prefix ("#")) continue;
+                    int indent = 0;
+                    while (indent < line.length && line[indent] == ' ') indent++;
+
+                    if (!inServices) {
+                        if (indent == 0) {
+                            int marker = line.index_of (":");
+                            if (marker >= 0 && line.substring (0, marker).strip () == "services") {
+                                inServices = true;
+                            }
+                        }
+                        continue;
+                    }
+                    if (indent == 0) {
+                        if (pendingLong != null && current != null) {
+                            var flushed = byName.lookup (current);
+                            if (flushed != null) {
+                                var built = ComposeDeck.buildLongPort (pendingLong, env);
+                                if (built != null && current != null && !livePorts.contains (current) && !ComposeDeck.portExists (flushed, built)) {
+                                    flushed.ports.append (built);
+                                }
+                            }
+                            pendingLong = null;
+                        }
+                        if (current != null && buildContext != "") {
+                            var flushed = byName.lookup (current);
+                            if (flushed != null && flushed.image == "") {
+                                flushed.image = "build: " + buildContext;
+                            }
+                        }
+                        break;
+                    }
+                    if (serviceIndent < 0) {
+                        int colon = trimmed.index_of (":");
+                        if (indent > 0 && colon > 0) {
+                            string name = ComposeDeck.unquoteComposeScalar (
+                                ComposeDeck.stripComposeComment (trimmed.substring (0, colon).strip ()));
+                            if (name != "" && !name.contains (" ") && !name.contains ("\t")) {
+                                serviceIndent = indent;
+                                current = name;
+                                inPorts = false;
+                                inBuild = false;
+                                buildContext = "";
+                                pendingLong = null;
+                            }
+                        }
+                        continue;
+                    }
+                    if (indent == serviceIndent) {
+                        int colon = trimmed.index_of (":");
+                        if (colon > 0) {
+                            if (pendingLong != null && current != null) {
+                                var flushed = byName.lookup (current);
+                                if (flushed != null) {
+                                    var built = ComposeDeck.buildLongPort (pendingLong, env);
+                                    if (built != null && current != null && !livePorts.contains (current) && !ComposeDeck.portExists (flushed, built)) {
+                                        flushed.ports.append (built);
+                                    }
+                                }
+                                pendingLong = null;
+                            }
+                            if (current != null && buildContext != "") {
+                                var flushed = byName.lookup (current);
+                                if (flushed != null && flushed.image == "") {
+                                    flushed.image = "build: " + buildContext;
+                                }
+                            }
+                            string name = ComposeDeck.unquoteComposeScalar (
+                                ComposeDeck.stripComposeComment (trimmed.substring (0, colon).strip ()));
+                            if (name != "") {
+                                current = name;
+                                inPorts = false;
+                                inBuild = false;
+                                buildContext = "";
+                                pendingLong = null;
+                            }
+                        }
+                        continue;
+                    }
+                    if (current == null || indent <= serviceIndent) continue;
+
+                    if (inBuild) {
+                        if (indent <= buildIndent) {
+                            inBuild = false;
+                        } else {
+                            if (!trimmed.has_prefix ("-")) {
+                                int marker = trimmed.index_of (":");
+                                if (marker > 0) {
+                                    string buildKey = trimmed.substring (0, marker).strip ();
+                                    string buildValRaw = trimmed.substring (marker + 1);
+                                    if (buildKey == "context") {
+                                        string buildVal = ComposeDeck.parseComposeScalar (buildValRaw, env);
+                                        if (buildVal != "") buildContext = buildVal;
+                                    }
+                                }
+                            }
+                            continue;
+                        }
+                    }
+
+                    if (inPorts) {
+                        if (indent <= portsIndent) {
+                            if (pendingLong != null && current != null) {
+                                var flushed = byName.lookup (current);
+                                if (flushed != null) {
+                                    var built = ComposeDeck.buildLongPort (pendingLong, env);
+                                    if (built != null && current != null && !livePorts.contains (current) && !ComposeDeck.portExists (flushed, built)) {
+                                        flushed.ports.append (built);
+                                    }
+                                }
+                                pendingLong = null;
+                            }
+                            inPorts = false;
+                        } else {
+                            if (trimmed.has_prefix ("-")) {
+                                if (pendingLong != null && current != null) {
+                                    var flushed = byName.lookup (current);
+                                    if (flushed != null) {
+                                        var built = ComposeDeck.buildLongPort (pendingLong, env);
+                                        if (built != null && current != null && !livePorts.contains (current) && !ComposeDeck.portExists (flushed, built)) {
+                                            flushed.ports.append (built);
+                                        }
+                                    }
+                                    pendingLong = null;
+                                }
+                                string itemRaw = ComposeDeck.stripComposeComment (trimmed.substring (1).strip ());
+                                if (itemRaw == "") {
+                                    pendingLong = new HashTable<string, string> (str_hash, str_equal);
+                                    pendingIndent = indent;
+                                } else {
+                                    int marker = itemRaw.index_of (":");
+                                    string itemKey = marker >= 0 ? itemRaw.substring (0, marker).strip () : "";
+                                    if (marker > 0 && ComposeDeck.isLongPortKey (itemKey)) {
+                                        pendingLong = new HashTable<string, string> (str_hash, str_equal);
+                                        pendingIndent = indent;
+                                        string itemVal = itemRaw.substring (marker + 1);
+                                        pendingLong.insert (itemKey, ComposeDeck.stripComposeComment (itemVal).strip ());
+                                    } else {
+                                        var target = byName.lookup (current);
+                                        if (target != null) {
+                                            var parsed = ComposeDeck.parseShortPort (itemRaw, env);
+                                            if (parsed != null && current != null && !livePorts.contains (current) && !ComposeDeck.portExists (target, parsed)) {
+                                                target.ports.append (parsed);
+                                            }
+                                        }
+                                    }
+                                }
+                                continue;
+                            } else {
+                                if (pendingLong != null && indent > pendingIndent) {
+                                    int marker = trimmed.index_of (":");
+                                    if (marker > 0) {
+                                        string contKey = trimmed.substring (0, marker).strip ();
+                                        string contVal = trimmed.substring (marker + 1);
+                                        pendingLong.insert (contKey, ComposeDeck.stripComposeComment (contVal).strip ());
+                                    }
+                                }
+                                continue;
+                            }
+                        }
+                    }
+
+                    if (trimmed.has_prefix ("-")) continue;
+                    int propColon = trimmed.index_of (":");
+                    if (propColon <= 0) continue;
+                    string propKey = trimmed.substring (0, propColon).strip ();
+                    string propValRaw = trimmed.substring (propColon + 1);
+                    if (propKey == "image") {
+                        var target = byName.lookup (current);
+                        if (target != null && target.image == "") {
+                            string parsed = ComposeDeck.parseComposeScalar (propValRaw, env);
+                            if (parsed != "") target.image = parsed;
+                        }
+                    } else if (propKey == "build") {
+                        string probe = ComposeDeck.stripComposeComment (propValRaw).strip ();
+                        if (probe != "") {
+                            string parsed = ComposeDeck.parseComposeScalar (propValRaw, env);
+                            if (parsed != "") buildContext = parsed;
+                            inBuild = false;
+                        } else {
+                            inBuild = true;
+                            buildIndent = indent;
+                            buildContext = "";
+                        }
+                    } else if (propKey == "ports") {
+                        string inline = ComposeDeck.stripComposeComment (propValRaw).strip ();
+                        if (inline != "") {
+                            string inner = inline;
+                            if (inner.has_prefix ("[") && inner.has_suffix ("]")) {
+                                inner = inner.substring (1, inner.length - 2);
+                            }
+                            foreach (var part in inner.split (",")) {
+                                string candidate = part.strip ();
+                                if (candidate == "") continue;
+                                var target = byName.lookup (current);
+                                if (target == null) continue;
+                                var parsed = ComposeDeck.parseShortPort (candidate, env);
+                                if (parsed != null && current != null && !livePorts.contains (current) && !ComposeDeck.portExists (target, parsed)) {
+                                    target.ports.append (parsed);
+                                }
+                            }
+                            inPorts = false;
+                        } else {
+                            inPorts = true;
+                            portsIndent = indent;
+                            pendingLong = null;
+                        }
+                    }
+                }
+
+                if (pendingLong != null && current != null) {
+                    var flushed = byName.lookup (current);
+                    if (flushed != null) {
+                        var built = ComposeDeck.buildLongPort (pendingLong, env);
+                        if (built != null && current != null && !livePorts.contains (current) && !ComposeDeck.portExists (flushed, built)) {
+                            flushed.ports.append (built);
+                        }
+                    }
+                }
+                if (current != null && buildContext != "") {
+                    var flushed = byName.lookup (current);
+                    if (flushed != null && flushed.image == "") {
+                        flushed.image = "build: " + buildContext;
+                    }
+                }
+            } catch (Error e) {
+                // Declared config is best-effort; engine state stays.
+            }
+        }
+
 
         /*
          * A Podman-only override document passed on stdin (-f -) so the

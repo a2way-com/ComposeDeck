@@ -18,13 +18,6 @@ namespace Logic {
          */
         public delegate void BulkPerApp (ComposeApp app, BulkContext ctx);
 
-        public class BulkContext : GLib.Object {
-            public GLib.List<string> failed = new GLib.List<string>();
-            public string? firstDetail = null;
-            public int affected = 0;
-            public ComposeRunner.LogLineFunc? logger = null;
-        }
-
         /*
          * Marks a user-triggered app action as running. The details page
          * renders its spinner and button visibility from this flag, and
@@ -152,7 +145,9 @@ namespace Logic {
          * logDone/logFailed as false to keep their terse
          * start-lines-only shape.
          */
-        public static void runOnServices (ComposeApp app, bool onlyRunning, bool onlyStopped, string verbGerund, string verbPast, string verbBase, ContainerAction action, GLib.List<string> failed, ref string? firstDetail, ref bool changed, string scope = "", bool logDone = true, bool logFailed = true) {
+        public static void runOnServices (ComposeApp app, bool onlyRunning, bool onlyStopped, string verbGerund,
+            string verbPast, string verbBase, ContainerAction action, GLib.List<string> failed, ref string? firstDetail,
+            ref bool changed, string scope = "", bool logDone = true, bool logFailed = true) {
             string where = scope != "" ? " (%s)".printf(scope) : "";
             foreach (var service in app.services) {
                 if (onlyRunning && !service.running) {
@@ -186,7 +181,8 @@ namespace Logic {
          * logging the given start line. Records the app on failure and
          * reports whether anything changed.
          */
-        public static bool composeUpMissing (ComposeApp app, string startLog, ComposeRunner.LogLineFunc? logger, GLib.List<string> failed, out string? detail) {
+        public static bool composeUpMissing (ComposeApp app, string startLog, ComposeRunner.LogLineFunc? logger,
+            GLib.List<string> failed, out string? detail) {
             pushLog(startLog);
             bool changed = ComposeRunner.composeUp(app.path, out detail, logger);
             if (!changed) {
@@ -203,7 +199,8 @@ namespace Logic {
          */
         public delegate bool ComposeRunFunc (string path, out string? detail, ComposeRunner.LogLineFunc? onLine);
 
-        public static void runSingleComposeOp (ComposeApp app, string actionTitle, string logLine, string failMessage, string successMessage, ComposeRunFunc run) {
+        public static void runSingleComposeOp (ComposeApp app, string actionTitle, string logLine, string failMessage,
+            string successMessage, ComposeRunFunc run) {
             if (Application.getState().actionInProgress) {
                 return;
             }
@@ -230,7 +227,8 @@ namespace Logic {
          * "%s %d app(s)" success plus failures-with-detail error.
          * The per-app step keeps its own log lines and failure names.
          */
-        public static void runBulkAction (string title, string successNoun, string failVerb, bool needLogger, BulkPerApp perApp) {
+        public static void runBulkAction (string title, string successNoun, string failVerb, bool needLogger,
+            BulkPerApp perApp) {
             if (Application.getState().actionInProgress) {
                 return;
             }

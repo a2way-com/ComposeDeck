@@ -59,6 +59,7 @@ ComposeDeck is a GTK4/libadwaita app for managing Docker Compose projects on Pod
 - Use `this.` for instance fields, properties, and methods.
 - Prefix view classes with `[CCode (cname = "...")]` so Blueprint `template class="X"` resolves to the generated type name.
 - Keep class names aligned with their file names.
+- One class per file; group related types with namespaces, not nesting.
 
 ## Documentation
 

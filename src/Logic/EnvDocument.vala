@@ -1,41 +1,6 @@
 
 namespace Logic {
     /*
-     * EnvLineKind — the shapes a line in a dotenv file can take.
-     */
-    public enum EnvLineKind {
-        BLANK,
-        COMMENT,
-        ENTRY,
-        RAW
-    }
-
-    /*
-     * EnvLine — one line of a dotenv file. Lines the editor never touches
-     * keep their original text; edited entries are written back from the
-     * key and value.
-     */
-    public class EnvLine : GLib.Object {
-        public EnvLineKind kind = EnvLineKind.RAW;
-        public string raw = "";
-        public string key = "";
-        public string value = "";
-        public string inlineComment = "";
-        public char quote = (char) 0;
-        public bool exported = false;
-        public bool dirty = false;
-
-        public string render () {
-            if (this.kind != EnvLineKind.ENTRY || (!this.dirty && this.raw != "")) {
-                return this.raw;
-            }
-            string prefix = this.exported ? "export " : "";
-            return prefix + this.key + "=" +
-                EnvDocument.encodeValue(this.value, this.quote) + this.inlineComment;
-        }
-    }
-
-    /*
      * EnvDocument — reads and writes a dotenv file. Unchanged lines are
      * kept verbatim so comments, ordering, and quoting survive a save.
      */
@@ -357,7 +322,8 @@ namespace Logic {
          * Records each entry block's line range and upper-cased key
          * for the stable sort. Keys are upper-cased once here.
          */
-        private void collectEntryBlocks (EnvLine[] flat, int total, int headerEnd, int[] starts, int[] ends, string[] keys) {
+        private void collectEntryBlocks (EnvLine[] flat, int total, int headerEnd, int[] starts, int[] ends,
+            string[] keys) {
             int pendingStart = headerEnd;
             int blockIndex = 0;
             for (int i = 0; i < total; i++) {
@@ -402,7 +368,8 @@ namespace Logic {
          * that travelled with a reordered block must not become a
          * leading blank line.
          */
-        private GLib.List<EnvLine> rebuildSortedLines (EnvLine[] flat, int total, int headerEnd, int[] starts, int[] ends, int[] order, int blockCount) {
+        private GLib.List<EnvLine> rebuildSortedLines (EnvLine[] flat, int total, int headerEnd, int[] starts,
+            int[] ends, int[] order, int blockCount) {
             var sorted = new GLib.List<EnvLine>();
             for (int i = 0; i < headerEnd; i++) {
                 sorted.append(flat[i]);

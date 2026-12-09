@@ -218,7 +218,8 @@ namespace Logic {
         private static bool ping (string sock) {
             int status;
             string? body;
-            if (!EngineTransport.fetchHttp(sock, "GET /_ping HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n", EngineTransport.CONNECT_TIMEOUT, out status, out body)) {
+            if (!EngineTransport.fetchHttp(sock, "GET /_ping HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+                EngineTransport.CONNECT_TIMEOUT, out status, out body)) {
                 return false;
             }
             return status == 200;

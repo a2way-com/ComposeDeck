@@ -104,28 +104,57 @@ namespace Logic {
 
         private static GLib.HashTable<string, WebAppBrowser>? browserTable = null;
 
+        private static void insertBinBrowsers (GLib.HashTable<string, WebAppBrowser> table) {
+            table.insert("bin:chromium", new WebAppBrowser("bin:chromium", "Chromium", "chromium", true));
+            table.insert("bin:chromium-browser",
+                new WebAppBrowser("bin:chromium-browser", "Chromium", "chromium-browser", true));
+            table.insert("bin:google-chrome",
+                new WebAppBrowser("bin:google-chrome", "Google Chrome", "google-chrome", true));
+            table.insert("bin:google-chrome-stable",
+                new WebAppBrowser("bin:google-chrome-stable", "Google Chrome", "google-chrome-stable", true));
+            table.insert("bin:brave-browser", new WebAppBrowser("bin:brave-browser", "Brave", "brave-browser", true));
+            table.insert("bin:microsoft-edge",
+                new WebAppBrowser("bin:microsoft-edge", "Microsoft Edge", "microsoft-edge", true));
+            table.insert("bin:microsoft-edge-stable",
+                new WebAppBrowser("bin:microsoft-edge-stable", "Microsoft Edge", "microsoft-edge-stable", true));
+            table.insert("bin:vivaldi", new WebAppBrowser("bin:vivaldi", "Vivaldi", "vivaldi", true));
+            table.insert("bin:vivaldi-stable",
+                new WebAppBrowser("bin:vivaldi-stable", "Vivaldi", "vivaldi-stable", true));
+            table.insert("bin:epiphany",
+                new WebAppBrowser("bin:epiphany", "GNOME Web", "epiphany", false, true, "org.gnome.Epiphany.WebApp_"));
+        }
+
+        private static void insertFlatpakBrowsers (GLib.HashTable<string, WebAppBrowser> table) {
+            table.insert("flatpak:org.chromium.Chromium",
+                new WebAppBrowser("flatpak:org.chromium.Chromium", "Chromium (Flatpak)",
+                    "flatpak run org.chromium.Chromium", true));
+            table.insert("flatpak:com.google.Chrome",
+                new WebAppBrowser("flatpak:com.google.Chrome", "Google Chrome (Flatpak)",
+                    "flatpak run com.google.Chrome", true));
+            table.insert("flatpak:com.brave.Browser",
+                new WebAppBrowser("flatpak:com.brave.Browser", "Brave (Flatpak)", "flatpak run com.brave.Browser",
+                    true));
+            table.insert("flatpak:com.microsoft.Edge",
+                new WebAppBrowser("flatpak:com.microsoft.Edge", "Microsoft Edge (Flatpak)",
+                    "flatpak run com.microsoft.Edge", true));
+            table.insert("flatpak:com.vivaldi.Vivaldi",
+                new WebAppBrowser("flatpak:com.vivaldi.Vivaldi", "Vivaldi (Flatpak)", "flatpak run com.vivaldi.Vivaldi",
+                    true));
+            table.insert("flatpak:org.gnome.Epiphany",
+                new WebAppBrowser("flatpak:org.gnome.Epiphany", "GNOME Web (Flatpak)", "flatpak run org.gnome.Epiphany",
+                    false, true, "org.gnome.Epiphany.WebApp_"));
+            table.insert("flatpak:org.gnome.Ephemeral",
+                new WebAppBrowser("flatpak:org.gnome.Ephemeral", "GNOME Web (Flatpak)",
+                    "flatpak run org.gnome.Ephemeral", false, true, "org.gnome.Ephemeral.WebApp_"));
+        }
+
         private static GLib.HashTable<string, WebAppBrowser> detectionTable () {
             if (browserTable != null) {
                 return browserTable;
             }
             var table = new GLib.HashTable<string, WebAppBrowser>(GLib.str_hash, GLib.str_equal);
-            table.insert("bin:chromium", new WebAppBrowser("bin:chromium", "Chromium", "chromium", true));
-            table.insert("bin:chromium-browser", new WebAppBrowser("bin:chromium-browser", "Chromium", "chromium-browser", true));
-            table.insert("bin:google-chrome", new WebAppBrowser("bin:google-chrome", "Google Chrome", "google-chrome", true));
-            table.insert("bin:google-chrome-stable", new WebAppBrowser("bin:google-chrome-stable", "Google Chrome", "google-chrome-stable", true));
-            table.insert("bin:brave-browser", new WebAppBrowser("bin:brave-browser", "Brave", "brave-browser", true));
-            table.insert("bin:microsoft-edge", new WebAppBrowser("bin:microsoft-edge", "Microsoft Edge", "microsoft-edge", true));
-            table.insert("bin:microsoft-edge-stable", new WebAppBrowser("bin:microsoft-edge-stable", "Microsoft Edge", "microsoft-edge-stable", true));
-            table.insert("bin:vivaldi", new WebAppBrowser("bin:vivaldi", "Vivaldi", "vivaldi", true));
-            table.insert("bin:vivaldi-stable", new WebAppBrowser("bin:vivaldi-stable", "Vivaldi", "vivaldi-stable", true));
-            table.insert("flatpak:org.chromium.Chromium", new WebAppBrowser("flatpak:org.chromium.Chromium", "Chromium (Flatpak)", "flatpak run org.chromium.Chromium", true));
-            table.insert("flatpak:com.google.Chrome", new WebAppBrowser("flatpak:com.google.Chrome", "Google Chrome (Flatpak)", "flatpak run com.google.Chrome", true));
-            table.insert("flatpak:com.brave.Browser", new WebAppBrowser("flatpak:com.brave.Browser", "Brave (Flatpak)", "flatpak run com.brave.Browser", true));
-            table.insert("flatpak:com.microsoft.Edge", new WebAppBrowser("flatpak:com.microsoft.Edge", "Microsoft Edge (Flatpak)", "flatpak run com.microsoft.Edge", true));
-            table.insert("flatpak:com.vivaldi.Vivaldi", new WebAppBrowser("flatpak:com.vivaldi.Vivaldi", "Vivaldi (Flatpak)", "flatpak run com.vivaldi.Vivaldi", true));
-            table.insert("bin:epiphany", new WebAppBrowser("bin:epiphany", "GNOME Web", "epiphany", false, true, "org.gnome.Epiphany.WebApp_"));
-            table.insert("flatpak:org.gnome.Epiphany", new WebAppBrowser("flatpak:org.gnome.Epiphany", "GNOME Web (Flatpak)", "flatpak run org.gnome.Epiphany", false, true, "org.gnome.Epiphany.WebApp_"));
-            table.insert("flatpak:org.gnome.Ephemeral", new WebAppBrowser("flatpak:org.gnome.Ephemeral", "GNOME Web (Flatpak)", "flatpak run org.gnome.Ephemeral", false, true, "org.gnome.Ephemeral.WebApp_"));
+            insertBinBrowsers(table);
+            insertFlatpakBrowsers(table);
             browserTable = table;
             return table;
         }

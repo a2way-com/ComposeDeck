@@ -24,7 +24,8 @@ namespace Views {
             return GLib.File.new_for_path(Logic.ShortcutStore.shortcutPathFor(appName, port)).query_exists();
         }
 
-        public ShortcutEditor (string appName, uint port, Gtk.Window? parentWindow = null, string suggestedName = "", string suggestedUrl = "", string suggestedIcon = "", bool suggestedOwnBrowser = false) {
+        public ShortcutEditor (string appName, uint port, Gtk.Window? parentWindow = null, string suggestedName = "",
+            string suggestedUrl = "", string suggestedIcon = "", bool suggestedOwnBrowser = false) {
             this.appName = appName;
             this.port = port;
             this.dialogParent = parentWindow;
@@ -37,7 +38,9 @@ namespace Views {
             string resetUrl;
             string resetIcon;
             bool resetOwnBrowser;
-            this.resolveInitialValues(suggestedName, suggestedUrl, suggestedIcon, suggestedOwnBrowser, out name, out url, out icon, out ownBrowser, out exists, out resetName, out resetUrl, out resetIcon, out resetOwnBrowser);
+            this.resolveInitialValues(suggestedName, suggestedUrl, suggestedIcon, suggestedOwnBrowser, out name,
+                out url, out icon, out ownBrowser, out exists, out resetName, out resetUrl, out resetIcon,
+                out resetOwnBrowser);
             this.set_heading(exists ? "Shortcut options" : "Add shortcut");
             this.wireEntryWidgets(name, url, icon);
             this.wireOwnBrowserCheck(ownBrowser);
@@ -51,7 +54,10 @@ namespace Views {
          * rule, except an existing shortcut still resets to factory
          * defaults rather than to its saved values.
          */
-        private void resolveInitialValues (string suggestedName, string suggestedUrl, string suggestedIcon, bool suggestedOwnBrowser, out string name, out string url, out string icon, out bool ownBrowser, out bool exists, out string resetName, out string resetUrl, out string resetIcon, out bool resetOwnBrowser) {
+        private void resolveInitialValues (string suggestedName, string suggestedUrl, string suggestedIcon,
+            bool suggestedOwnBrowser, out string name, out string url, out string icon, out bool ownBrowser,
+            out bool exists, out string resetName, out string resetUrl, out string resetIcon,
+            out bool resetOwnBrowser) {
             string defaultName = "%s — localhost:%u".printf(this.appName, this.port);
             string defaultUrl = "http://localhost:%u".printf(this.port);
             string defaultIcon = "com.a2way.ComposeDeck";
@@ -68,7 +74,8 @@ namespace Views {
             resetIcon = defaultIcon;
             resetOwnBrowser = false;
             if (!exists && (suggestedName != "" || suggestedUrl != "" || suggestedIcon != "" || suggestedOwnBrowser)) {
-                this.applySuggestedValues(suggestedName, suggestedUrl, suggestedIcon, suggestedOwnBrowser, ref name, ref url, ref icon, ref ownBrowser);
+                this.applySuggestedValues(suggestedName, suggestedUrl, suggestedIcon, suggestedOwnBrowser, ref name,
+                    ref url, ref icon, ref ownBrowser);
                 resetName = name;
                 resetUrl = url;
                 resetIcon = icon;
@@ -105,7 +112,8 @@ namespace Views {
          * Wires the reset-to-defaults button and the dialog responses,
          * adding Remove only for an existing shortcut.
          */
-        private void wireDialogButtons (bool exists, string resetName, string resetUrl, string resetIcon, bool resetOwnBrowser) {
+        private void wireDialogButtons (bool exists, string resetName, string resetUrl, string resetIcon,
+            bool resetOwnBrowser) {
             this.defaultsButton.clicked.connect(() => {
                 this.nameEntry.set_text(resetName);
                 this.urlEntry.set_text(resetUrl);
@@ -155,7 +163,8 @@ namespace Views {
          * Applies probed shortcut suggestions, disambiguating a name
          * that another app already uses.
          */
-        private void applySuggestedValues (string suggestedName, string suggestedUrl, string suggestedIcon, bool suggestedOwnBrowser, ref string name, ref string url, ref string icon, ref bool ownBrowser) {
+        private void applySuggestedValues (string suggestedName, string suggestedUrl, string suggestedIcon,
+            bool suggestedOwnBrowser, ref string name, ref string url, ref string icon, ref bool ownBrowser) {
             if (suggestedName != "") {
                 name = suggestedName;
                 if (Logic.ShortcutStore.shortcutNameUsed(name, this.portShortcutPath())) {
@@ -173,7 +182,8 @@ namespace Views {
 
         private void onResponse (string response) {
             if (response == "save") {
-                this.savePortShortcut(this.nameEntry.get_text().strip(), this.urlEntry.get_text().strip(), this.iconEntry.get_text().strip(), this.ownBrowserCheck.get_active());
+                this.savePortShortcut(this.nameEntry.get_text().strip(), this.urlEntry.get_text().strip(),
+                    this.iconEntry.get_text().strip(), this.ownBrowserCheck.get_active());
             } else if (response == "remove") {
                 this.removePortShortcut();
             }
@@ -231,7 +241,8 @@ namespace Views {
         private void savePortShortcut (string name, string url, string icon, bool ownBrowser) {
             var state = Logic.Application.getState();
             string? errorMessage;
-            if (!Logic.ShortcutStore.savePortShortcut(this.appName, this.port, name, url, icon, ownBrowser, out errorMessage)) {
+            if (!Logic.ShortcutStore.savePortShortcut(this.appName, this.port, name, url, icon, ownBrowser,
+                out errorMessage)) {
                 state.actionError = errorMessage;
                 state.changed();
                 return;

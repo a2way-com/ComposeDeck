@@ -56,7 +56,8 @@ namespace Logic {
          * plus the containers.conf user namespace. Docker runs pass
          * through untouched.
          */
-        private static void applyPodmanScope (string path, ref string[] primary, ref string[] fallback, out string? overrideStdin) {
+        private static void applyPodmanScope (string path, ref string[] primary, ref string[] fallback,
+            out string? overrideStdin) {
             overrideStdin = null;
             if (ComposeService.activeEngineType() != ContainerEngine.PODMAN) {
                 return;
@@ -85,7 +86,9 @@ namespace Logic {
          * failure. Collects each run's actionable tail; true on the
          * first success.
          */
-        private static bool runWithFallback (string path, string[] primary, string[] fallback, string cli, string fallbackCli, string? stdinText, LogLineFunc? onLine, out string primaryOutput, out string fallbackOutput, GLib.List<string> details) {
+        private static bool runWithFallback (string path, string[] primary, string[] fallback, string cli,
+            string fallbackCli, string? stdinText, LogLineFunc? onLine, out string primaryOutput,
+            out string fallbackOutput, GLib.List<string> details) {
             primaryOutput = "";
             fallbackOutput = "";
             int primaryStatus = runCompose(path, primary, out primaryOutput, stdinText, onLine);
@@ -117,7 +120,9 @@ namespace Logic {
          * never reach this; Docker never does. True when a retry
          * recovered the run.
          */
-        private static bool tryShortNameFallback (string path, string[] primary, string[] fallback, string? stdinText, string primaryOutput, string fallbackOutput, LogLineFunc? onLine, GLib.List<string> details, out string retryPrimaryOutput, out string retryFallbackOutput) {
+        private static bool tryShortNameFallback (string path, string[] primary, string[] fallback, string? stdinText,
+            string primaryOutput, string fallbackOutput, LogLineFunc? onLine, GLib.List<string> details,
+            out string retryPrimaryOutput, out string retryFallbackOutput) {
             string registry;
             string? retryEnv = prepareRetryEnv(primaryOutput, fallbackOutput, onLine, out registry);
             if (retryEnv == null) {
@@ -125,7 +130,8 @@ namespace Logic {
                 retryFallbackOutput = "";
                 return false;
             }
-            if (runShortNameRetry(path, primary, fallback, stdinText, onLine, retryEnv, out retryPrimaryOutput, out retryFallbackOutput)) {
+            if (runShortNameRetry(path, primary, fallback, stdinText, onLine, retryEnv, out retryPrimaryOutput,
+                out retryFallbackOutput)) {
                 return true;
             }
             collectRetryDetails(primaryOutput, fallbackOutput, retryPrimaryOutput, retryFallbackOutput, details);
@@ -137,7 +143,8 @@ namespace Logic {
          * short-name failures, and only with a fallback config. Returns
          * the extra env assignment, or null when no retry applies.
          */
-        private static string? prepareRetryEnv (string primaryOutput, string fallbackOutput, LogLineFunc? onLine, out string registry) {
+        private static string? prepareRetryEnv (string primaryOutput, string fallbackOutput, LogLineFunc? onLine,
+            out string registry) {
             registry = "";
             if (ComposeService.activeEngineType() != ContainerEngine.PODMAN) {
                 return null;
@@ -160,7 +167,8 @@ namespace Logic {
          * Retries the compose run against the fallback registry, first
          * with the primary binary then the fallback one.
          */
-        private static bool runShortNameRetry (string path, string[] primary, string[] fallback, string? stdinText, LogLineFunc? onLine, string retryEnv, out string retryPrimaryOutput, out string retryFallbackOutput) {
+        private static bool runShortNameRetry (string path, string[] primary, string[] fallback, string? stdinText,
+            LogLineFunc? onLine, string retryEnv, out string retryPrimaryOutput, out string retryFallbackOutput) {
             retryPrimaryOutput = "";
             retryFallbackOutput = "";
             if (runCompose(path, withEnv(primary, retryEnv), out retryPrimaryOutput, stdinText, onLine) == 0) {
@@ -176,7 +184,8 @@ namespace Logic {
          * Keeps every distinct retry tail for the error toast, so the
          * fallback tail cannot hide the primary's cause.
          */
-        private static void collectRetryDetails (string primaryOutput, string fallbackOutput, string retryPrimaryOutput, string retryFallbackOutput, GLib.List<string> details) {
+        private static void collectRetryDetails (string primaryOutput, string fallbackOutput, string retryPrimaryOutput,
+            string retryFallbackOutput, GLib.List<string> details) {
             if (retryPrimaryOutput != "" && retryPrimaryOutput != primaryOutput &&
                 retryPrimaryOutput != fallbackOutput) {
                 details.append(composeDetail(retryPrimaryOutput));
@@ -194,9 +203,12 @@ namespace Logic {
          * while the fallback's tail reflects the final state, so every
          * distinct tail is kept and none hides the cause.
          */
-        private static void finishWithFailure (string subcommand, string path, string primaryOutput, string fallbackOutput, string retryPrimaryOutput, string retryFallbackOutput, GLib.List<string> details, out string? detail) {
+        private static void finishWithFailure (string subcommand, string path, string primaryOutput,
+            string fallbackOutput, string retryPrimaryOutput, string retryFallbackOutput, GLib.List<string> details,
+            out string? detail) {
             detail = null;
-            logDistinctOutputs(subcommand, path, primaryOutput, fallbackOutput, retryPrimaryOutput, retryFallbackOutput);
+            logDistinctOutputs(subcommand, path, primaryOutput, fallbackOutput, retryPrimaryOutput,
+                retryFallbackOutput);
             string report = joinFailureDetails(details);
             if (report != "") {
                 detail = report;
@@ -207,9 +219,11 @@ namespace Logic {
          * Logs every distinct full output for diagnosis, capping each
          * at 2000 chars.
          */
-        private static void logDistinctOutputs (string subcommand, string path, string primaryOutput, string fallbackOutput, string retryPrimaryOutput, string retryFallbackOutput) {
+        private static void logDistinctOutputs (string subcommand, string path, string primaryOutput,
+            string fallbackOutput, string retryPrimaryOutput, string retryFallbackOutput) {
             var seen = new GLib.HashTable<string, bool>(GLib.str_hash, GLib.str_equal);
-            foreach (var full in new string[] { primaryOutput, fallbackOutput, retryPrimaryOutput, retryFallbackOutput }) {
+            foreach (var full in new string[] { primaryOutput, fallbackOutput, retryPrimaryOutput,
+                retryFallbackOutput }) {
                 string text = full.strip();
                 if (text == "" || seen.contains(text)) {
                     continue;
@@ -258,7 +272,8 @@ namespace Logic {
          * so the UI can stream live progress instead of showing only
          * a spinner until the run finishes.
          */
-        public static int runCompose (string path, string[] argv, out string output, string? stdinText, LogLineFunc? onLine) {
+        public static int runCompose (string path, string[] argv, out string output, string? stdinText,
+            LogLineFunc? onLine) {
             output = "";
             var full = new GLib.StringBuilder();
             try {
@@ -279,7 +294,8 @@ namespace Logic {
          * Spawns the compose process with piped output, and a piped
          * stdin when an override document must be fed to it.
          */
-        private static GLib.Subprocess spawnComposeProcess (string path, string[] argv, string? stdinText) throws GLib.Error {
+        private static GLib.Subprocess spawnComposeProcess (string path, string[] argv,
+            string? stdinText) throws GLib.Error {
             GLib.SubprocessFlags flags = GLib.SubprocessFlags.STDOUT_PIPE | GLib.SubprocessFlags.STDERR_MERGE;
             if (stdinText != null) {
                 flags |= GLib.SubprocessFlags.STDIN_PIPE;
@@ -515,7 +531,8 @@ namespace Logic {
             return argv;
         }
 
-        public static bool runComposeCommand (string path, string subcommand, bool forceRecreate, bool build, out string? detail, LogLineFunc? onLine = null) {
+        public static bool runComposeCommand (string path, string subcommand, bool forceRecreate, bool build,
+            out string? detail, LogLineFunc? onLine = null) {
             detail = null;
             string? filePath = resolveComposeFile(path, onLine);
             if (filePath == null) {
@@ -528,7 +545,8 @@ namespace Logic {
             }
             string[] primary;
             string[] fallback;
-            buildComposeArgvs(cli, fallbackCli, path, filePath, subcommand, forceRecreate, build, out primary, out fallback);
+            buildComposeArgvs(cli, fallbackCli, path, filePath, subcommand, forceRecreate, build, out primary,
+                out fallback);
             string? overrideStdin;
             applyPodmanScope(path, ref primary, ref fallback, out overrideStdin);
             if (onLine != null) {
@@ -539,10 +557,12 @@ namespace Logic {
             string fallbackOutput;
             string retryPrimaryOutput = "";
             string retryFallbackOutput = "";
-            if (runComposeAttempts(path, primary, fallback, cli, fallbackCli, overrideStdin, onLine, out details, out primaryOutput, out fallbackOutput, out retryPrimaryOutput, out retryFallbackOutput)) {
+            if (runComposeAttempts(path, primary, fallback, cli, fallbackCli, overrideStdin, onLine, out details,
+                out primaryOutput, out fallbackOutput, out retryPrimaryOutput, out retryFallbackOutput)) {
                 return true;
             }
-            finishWithFailure(subcommand, path, primaryOutput, fallbackOutput, retryPrimaryOutput, retryFallbackOutput, details, out detail);
+            finishWithFailure(subcommand, path, primaryOutput, fallbackOutput, retryPrimaryOutput, retryFallbackOutput,
+                details, out detail);
             return false;
         }
 
@@ -551,14 +571,19 @@ namespace Logic {
          * fallback, stopping at the first success. Retry outputs stay
          * empty unless the fallback ran.
          */
-        private static bool runComposeAttempts (string path, string[] primary, string[] fallback, string cli, string fallbackCli, string? overrideStdin, LogLineFunc? onLine, out GLib.List<string> details, out string primaryOutput, out string fallbackOutput, out string retryPrimaryOutput, out string retryFallbackOutput) {
+        private static bool runComposeAttempts (string path, string[] primary, string[] fallback, string cli,
+            string fallbackCli, string? overrideStdin, LogLineFunc? onLine, out GLib.List<string> details,
+            out string primaryOutput, out string fallbackOutput, out string retryPrimaryOutput,
+            out string retryFallbackOutput) {
             details = new GLib.List<string>();
             retryPrimaryOutput = "";
             retryFallbackOutput = "";
-            if (runWithFallback(path, primary, fallback, cli, fallbackCli, overrideStdin, onLine, out primaryOutput, out fallbackOutput, details)) {
+            if (runWithFallback(path, primary, fallback, cli, fallbackCli, overrideStdin, onLine, out primaryOutput,
+                out fallbackOutput, details)) {
                 return true;
             }
-            if (tryShortNameFallback(path, primary, fallback, overrideStdin, primaryOutput, fallbackOutput, onLine, details, out retryPrimaryOutput, out retryFallbackOutput)) {
+            if (tryShortNameFallback(path, primary, fallback, overrideStdin, primaryOutput, fallbackOutput, onLine,
+                details, out retryPrimaryOutput, out retryFallbackOutput)) {
                 return true;
             }
             return false;
@@ -611,7 +636,8 @@ namespace Logic {
          * Builds the primary and fallback compose argv from the tail
          * for one action.
          */
-        private static void buildComposeArgvs (string cli, string fallbackCli, string path, string filePath, string subcommand, bool forceRecreate, bool build, out string[] primary, out string[] fallback) {
+        private static void buildComposeArgvs (string cli, string fallbackCli, string path, string filePath,
+            string subcommand, bool forceRecreate, bool build, out string[] primary, out string[] fallback) {
             string directoryArg = "--directory=" + path;
             string[] tail = composeTail(subcommand, forceRecreate, build);
             primary = composeArgv(cli, directoryArg, filePath, tail);

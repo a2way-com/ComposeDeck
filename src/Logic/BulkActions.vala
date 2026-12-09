@@ -12,7 +12,8 @@ namespace Logic {
          * additionally logs the compose success; restartAll stays quiet
          * there to match its single-app counterpart's terser log.
          */
-        private static void startOrRestartOne (ComposeApp app, ActionRunner.BulkContext ctx, bool onlyStopped, string verbGerund, string verbPast, string verbBase, ActionRunner.ContainerAction action, bool logStarted) {
+        private static void startOrRestartOne (ComposeApp app, BulkContext ctx, bool onlyStopped,
+            string verbGerund, string verbPast, string verbBase, ActionRunner.ContainerAction action, bool logStarted) {
             string appName = app.name;
             bool changed = false;
 
@@ -20,7 +21,8 @@ namespace Logic {
 
             if (hasMissing) {
                 string? detail = null;
-                changed = ActionRunner.composeUpMissing(app, "Starting %s via compose…".printf(appName), ctx.logger, ctx.failed, out detail);
+                changed = ActionRunner.composeUpMissing(app, "Starting %s via compose…".printf(appName), ctx.logger,
+                    ctx.failed, out detail);
                 if (!changed) {
                     if (ctx.firstDetail == null) {
                         ctx.firstDetail = detail;
@@ -29,7 +31,8 @@ namespace Logic {
                     ActionRunner.pushLog("Started %s.".printf(appName));
                 }
             } else {
-                ActionRunner.runOnServices(app, false, onlyStopped, verbGerund, verbPast, verbBase, action, ctx.failed, ref ctx.firstDetail, ref changed, appName, false, false);
+                ActionRunner.runOnServices(app, false, onlyStopped, verbGerund, verbPast, verbBase, action, ctx.failed,
+                    ref ctx.firstDetail, ref changed, appName, false, false);
             }
             if (changed) {
                 ctx.affected++;
@@ -45,7 +48,8 @@ namespace Logic {
         public static void stopAllApps () {
             ActionRunner.runBulkAction("Stopping all apps…", "Stopped", "stop", false, (app, ctx) => {
                 bool changed = false;
-                ActionRunner.runOnServices(app, true, false, "Stopping", "Stopped", "stop", ContainerApi.stopContainer, ctx.failed, ref ctx.firstDetail, ref changed, app.name, false, false);
+                ActionRunner.runOnServices(app, true, false, "Stopping", "Stopped", "stop", ContainerApi.stopContainer,
+                    ctx.failed, ref ctx.firstDetail, ref changed, app.name, false, false);
                 if (changed) {
                     ctx.affected++;
                 }
@@ -72,7 +76,8 @@ namespace Logic {
 
         public static void restartAllApps () {
             ActionRunner.runBulkAction("Restarting all apps…", "Restarted", "restart", true, (app, ctx) => {
-                startOrRestartOne(app, ctx, false, "Restarting", "Restarted", "restart", ContainerApi.restartContainer, false);
+                startOrRestartOne(app, ctx, false, "Restarting", "Restarted", "restart", ContainerApi.restartContainer,
+                    false);
             });
         }
     }

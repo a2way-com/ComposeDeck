@@ -332,7 +332,8 @@ namespace Views {
          */
         private Gtk.Button buildShortcutButton (AppPort port, uint publicPort) {
             var shortcutButton = new Gtk.Button();
-            shortcutButton.set_label(ShortcutEditor.exists(this.app.name, publicPort) ? "Change shortcut" : "Add shortcut");
+            shortcutButton.set_label(ShortcutEditor.exists(this.app.name,
+                publicPort) ? "Change shortcut" : "Add shortcut");
             shortcutButton.set_hexpand(false);
             shortcutButton.set_valign(Gtk.Align.CENTER);
             shortcutButton.add_css_class("flat");
@@ -346,7 +347,8 @@ namespace Views {
          * Opens the shortcut editor for this app and port.
          */
         private void openShortcutEditor (AppPort port, uint publicPort) {
-            var dialog = new ShortcutEditor(this.app.name, publicPort, this.parentWindow, "", "", Logic.ShortcutStore.probeAppIcon(this.app.path, this.service.name, port.privatePort), false);
+            var dialog = new ShortcutEditor(this.app.name, publicPort, this.parentWindow, "", "",
+                Logic.ShortcutStore.probeAppIcon(this.app.path, this.service.name, port.privatePort), false);
             dialog.present(this);
         }
     }

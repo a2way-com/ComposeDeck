@@ -23,7 +23,8 @@ namespace Views {
                     return;
                 }
                 var adj = scroll.get_vadjustment();
-                this.stick = adj.get_value() >= adj.get_upper() - adj.get_page_size() - ProgressLogHelper.BOTTOM_THRESHOLD;
+                this.stick =
+                    adj.get_value() >= adj.get_upper() - adj.get_page_size() - ProgressLogHelper.BOTTOM_THRESHOLD;
             });
         }
 

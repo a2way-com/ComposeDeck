@@ -190,9 +190,12 @@ namespace Views {
                 }
             }
             this.totalValue.set_text(total.to_string());
-            this.runningValue.set_markup("<span foreground='%s'><b>%d</b></span>".printf(Logic.AppStatus.RUNNING, runningCount));
-            this.stoppedValue.set_markup("<span foreground='%s'><b>%d</b></span>".printf(Logic.AppStatus.STOPPED, stoppedCount));
-            this.partialValue.set_markup("<span foreground='%s'><b>%d</b></span>".printf(Logic.AppStatus.PARTIAL, partialCount));
+            this.runningValue.set_markup("<span foreground='%s'><b>%d</b></span>".printf(Logic.AppStatus.RUNNING,
+                runningCount));
+            this.stoppedValue.set_markup("<span foreground='%s'><b>%d</b></span>".printf(Logic.AppStatus.STOPPED,
+                stoppedCount));
+            this.partialValue.set_markup("<span foreground='%s'><b>%d</b></span>".printf(Logic.AppStatus.PARTIAL,
+                partialCount));
         }
 
         private void updateBulkButtons () {
@@ -209,7 +212,8 @@ namespace Views {
             bool reachable = this.state.engineReachable;
             this.startAllButton.set_visible(!this.state.actionInProgress && reachable && hasStopped);
             this.stopAllButton.set_visible(!this.state.actionInProgress && reachable && hasContainers);
-            this.restartAllButton.set_visible(!this.state.actionInProgress && reachable && this.state.apps.length() > 0);
+            this.restartAllButton.set_visible(!this.state.actionInProgress && reachable &&
+                this.state.apps.length() > 0);
             this.bulkSpinner.set_visible(this.state.actionInProgress);
         }
 
@@ -262,7 +266,8 @@ namespace Views {
 
             if (this.state.apps.length() == 0) {
                 this.emptyTitle.set_text("No apps found");
-                this.emptyHint.set_text("Add compose projects to your apps folder,\nor change it in Settings (hamburger menu).");
+                this.emptyHint.set_text("Add compose projects to your apps folder,\nor change it in Settings " +
+                    "(hamburger menu).");
                 this.contentStack.set_visible_child(this.emptyState);
                 return;
             }

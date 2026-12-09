@@ -114,7 +114,7 @@ namespace Logic {
             bool inServices = false;
             int serviceIndent = -1;
             foreach (var line in scanText.split("\n")) {
-                if (!scanServiceLine(line, names, ref inServices, ref serviceIndent)) {
+                if (!scanServiceLine(line, ref names, ref inServices, ref serviceIndent)) {
                     break;
                 }
             }
@@ -126,7 +126,8 @@ namespace Logic {
          * Returns false when the services section ends at top level,
          * which stops the file scan.
          */
-        private static bool scanServiceLine (string line, GLib.List<string> names, ref bool inServices, ref int serviceIndent) {
+        private static bool scanServiceLine (string line, ref GLib.List<string> names, ref bool inServices,
+            ref int serviceIndent) {
             string trimmed = line.strip();
             if (trimmed == "" || trimmed.has_prefix("#")) {
                 return true;
@@ -147,7 +148,7 @@ namespace Logic {
             if (indent != serviceIndent) {
                 return true;
             }
-            appendServiceName(trimmed, names);
+            appendServiceName(trimmed, ref names);
             return true;
         }
 
@@ -155,7 +156,7 @@ namespace Logic {
          * Appends one "name:" service line, skipping keyless and
          * nameless lines.
          */
-        private static void appendServiceName (string trimmed, GLib.List<string> names) {
+        private static void appendServiceName (string trimmed, ref GLib.List<string> names) {
             int colon = trimmed.index_of(":");
             if (colon <= 0) {
                 return;
@@ -314,7 +315,8 @@ namespace Logic {
          * Appends one braced ${...} reference and returns the offset
          * just past it. A missing "}" keeps the "$" literally.
          */
-        private static int appendBracedVar (GLib.StringBuilder output, GLib.HashTable<string, string> env, string text, int i) {
+        private static int appendBracedVar (GLib.StringBuilder output, GLib.HashTable<string, string> env, string text,
+            int i) {
             int end = text.index_of("}", i + 2);
             if (end < 0) {
                 output.append_c(text[i]);
@@ -346,7 +348,8 @@ namespace Logic {
          * Unknown suffixes keep the plain value, matching the
          * original reader, as does the ignored :? error text.
          */
-        private static string applyVarOperator (GLib.HashTable<string, string> env, string rest, string? stored, string currentValue) {
+        private static string applyVarOperator (GLib.HashTable<string, string> env, string rest, string? stored,
+            string currentValue) {
             if (rest.has_prefix(":-")) {
                 if (currentValue != "") {
                     return currentValue;
@@ -376,7 +379,8 @@ namespace Logic {
          * Appends one bare $VAR reference and returns the offset just
          * past it. A "$" with no name character after it is kept.
          */
-        private static int appendBareVar (GLib.StringBuilder output, GLib.HashTable<string, string> env, string text, int i, char ch) {
+        private static int appendBareVar (GLib.StringBuilder output, GLib.HashTable<string, string> env, string text,
+            int i, char ch) {
             int j = scanVarNameEnd(text, i + 1);
             if (j == i + 1) {
                 output.append_c(ch);
@@ -527,7 +531,8 @@ namespace Logic {
          * Long-syntax port ({target, published, protocol}) with env
          * expansion. Null when the target is unusable.
          */
-        public static AppPort? buildLongPort (GLib.HashTable<string, string> fields, GLib.HashTable<string, string> env) {
+        public static AppPort? buildLongPort (GLib.HashTable<string, string> fields,
+            GLib.HashTable<string, string> env) {
             if (!fields.contains("target")) {
                 return null;
             }
@@ -545,7 +550,8 @@ namespace Logic {
          * variables substituted, quotes removed, or the fallback
          * when the field is missing.
          */
-        private static string expandPortField (GLib.HashTable<string, string> fields, string key, GLib.HashTable<string, string> env, string fallback) {
+        private static string expandPortField (GLib.HashTable<string, string> fields, string key,
+            GLib.HashTable<string, string> env, string fallback) {
             string raw = fields.contains(key) ? fields.lookup(key) : fallback;
             return unquoteComposeScalar(
                 substituteComposeEnv(
@@ -583,34 +589,6 @@ namespace Logic {
         }
 
         /*
-         * Parser state for one compose file's enrichment read: where
-         * the scan is and what is still pending. One object per file
-         * so the section handlers below stay small and share nothing
-         * but this.
-         */
-        private class EnrichmentState : GLib.Object {
-            public GLib.HashTable<string, string> env;
-            public GLib.HashTable<string, AppService> byName;
-            public GLib.HashTable<string, bool> livePorts;
-            public bool inServices = false;
-            public int serviceIndent = -1;
-            public string? current = null;
-            public bool inPorts = false;
-            public int portsIndent = -1;
-            public bool inBuild = false;
-            public int buildIndent = -1;
-            public string buildContext = "";
-            public GLib.HashTable<string, string>? pendingLong = null;
-            public int pendingIndent = -1;
-
-            public EnrichmentState (GLib.HashTable<string, string> env, GLib.HashTable<string, AppService> byName, GLib.HashTable<string, bool> livePorts) {
-                this.env = env;
-                this.byName = byName;
-                this.livePorts = livePorts;
-            }
-        }
-
-        /*
          * Reads one compose file's image:, build: and ports: for the
          * services in byName. Best-effort YAML: indentation decides
          * structure, quotes and ${VAR} are resolved, long-syntax ports
@@ -618,7 +596,8 @@ namespace Logic {
          * Services in livePorts already publish from the engine, so
          * declared ports never mix with live ones.
          */
-        public static void parseComposeFileForEnrichment (string file, GLib.HashTable<string, string> env, GLib.HashTable<string, AppService> byName, GLib.HashTable<string, bool> livePorts) {
+        public static void parseComposeFileForEnrichment (string file, GLib.HashTable<string, string> env,
+            GLib.HashTable<string, AppService> byName, GLib.HashTable<string, bool> livePorts) {
             string? text = FileUtil.readText(file);
             if (text == null) {
                 return;
@@ -1017,7 +996,7 @@ namespace Logic {
             files.append(filePath);
             string? modelText = FileUtil.readText(filePath);
             if (modelText != null) {
-                collectIncludeFiles(modelText, path, files);
+                collectIncludeFiles(modelText, path, ref files);
             }
             return files;
         }
@@ -1027,7 +1006,7 @@ namespace Logic {
          * Only indented "-" items count; quoting, "path:" keys and
          * trailing comments are stripped by normalizeIncludeItem.
          */
-        private static void collectIncludeFiles (string modelText, string path, GLib.List<string> files) {
+        private static void collectIncludeFiles (string modelText, string path, ref GLib.List<string> files) {
             bool inInclude = false;
             foreach (var line in modelText.split("\n")) {
                 if (line.length == 0) {

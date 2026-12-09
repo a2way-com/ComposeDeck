@@ -11,7 +11,10 @@ namespace Views {
     [CCode (cname = "WipeDialog")]
     public class WipeDialog : Adw.AlertDialog {
         public WipeDialog (string appName) {
-            this.set_body("This permanently removes containers, networks, named volumes and images for \"%s\" from the engine. Start recreates it from scratch. Compose files, .env and bind-mounted files are kept. This cannot be undone.".printf(appName));
+            string message = ("This permanently removes containers, networks, named volumes and images " +
+                "for \"%s\" from the engine. Start recreates it from scratch. Compose files, .env and " +
+                "bind-mounted files are kept. This cannot be undone.").printf(appName);
+            this.set_body(message);
 
             this.add_response("cancel", "Cancel");
             this.add_response("wipe", "Wipe");

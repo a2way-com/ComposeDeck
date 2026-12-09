@@ -161,7 +161,9 @@ namespace Logic {
          * as KEY=value strings and whether anything changed; error
          * names the first key with no free port.
          */
-        public static bool assignPorts (EnvDocument document, GLib.List<string> keys, GLib.HashTable<string, bool> taken, GLib.HashTable<string, bool> ownLive, out GLib.List<string> assigned, out string? error) {
+        public static bool assignPorts (EnvDocument document, GLib.List<string> keys,
+            GLib.HashTable<string, bool> taken, GLib.HashTable<string, bool> ownLive, out GLib.List<string> assigned,
+            out string? error) {
             assigned = new GLib.List<string>();
             error = null;
             bool changed = false;
@@ -193,7 +195,8 @@ namespace Logic {
          * in which case the scan moves up. Null with an error when
          * no free port exists.
          */
-        private static string? resolvePortAssignment (string key, string desired, GLib.HashTable<string, bool> taken, GLib.HashTable<string, bool> ownLive, out string? error) {
+        private static string? resolvePortAssignment (string key, string desired, GLib.HashTable<string, bool> taken,
+            GLib.HashTable<string, bool> ownLive, out string? error) {
             error = null;
             string final = desired;
             if (!ownLive.contains(desired) &&

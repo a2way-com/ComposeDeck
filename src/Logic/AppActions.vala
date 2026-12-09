@@ -12,7 +12,9 @@ namespace Logic {
          * missing, otherwise the per-service API call. The verb triple
          * fills every log line and toast identically for both actions.
          */
-        private static void runSingleWithComposeFallback (ComposeApp app, string actionTitle, string missingLog, bool onlyRunning, bool onlyStopped, string verbGerund, string verbPast, string verbBase, ActionRunner.ContainerAction action) {
+        private static void runSingleWithComposeFallback (ComposeApp app, string actionTitle, string missingLog,
+            bool onlyRunning, bool onlyStopped, string verbGerund, string verbPast, string verbBase,
+            ActionRunner.ContainerAction action) {
             if (Application.getState().actionInProgress) {
                 return;
             }
@@ -32,18 +34,22 @@ namespace Logic {
                 if (hasMissing) {
                     changed = ActionRunner.composeUpMissing(app, missingLog, logger, failed, out composeDetail);
                 } else {
-                    ActionRunner.runOnServices(app, onlyRunning, onlyStopped, verbGerund, verbPast, verbBase, action, failed, ref apiDetail, ref changed);
+                    ActionRunner.runOnServices(app, onlyRunning, onlyStopped, verbGerund, verbPast, verbBase, action,
+                        failed, ref apiDetail, ref changed);
                 }
 
                 string? success = changed ? "%s %s".printf(verbPast, appName) : null;
                 string? failureDetail = composeDetail != null ? composeDetail : apiDetail;
-                ActionRunner.finishAppAction(startedAt, ActionRunner.withDetail(ActionRunner.formatFailures(verbBase, failed), failureDetail), success);
+                ActionRunner.finishAppAction(startedAt,
+                    ActionRunner.withDetail(ActionRunner.formatFailures(verbBase, failed), failureDetail), success);
                 return 0;
             });
         }
 
         public static void startApp (ComposeApp app) {
-            runSingleWithComposeFallback(app, "Starting %s…".printf(app.name), "Starting %s via compose…".printf(app.name), false, true, "Starting", "Started", "start", ContainerApi.startContainer);
+            runSingleWithComposeFallback(app, "Starting %s…".printf(app.name),
+                "Starting %s via compose…".printf(app.name), false, true, "Starting", "Started", "start",
+                ContainerApi.startContainer);
         }
 
         /*
@@ -63,9 +69,11 @@ namespace Logic {
                 var failed = new GLib.List<string>();
                 string? apiDetail = null;
                 bool changed = false;
-                ActionRunner.runOnServices(app, true, false, "Stopping", "Stopped", "stop", ContainerApi.stopContainer, failed, ref apiDetail, ref changed);
+                ActionRunner.runOnServices(app, true, false, "Stopping", "Stopped", "stop", ContainerApi.stopContainer,
+                    failed, ref apiDetail, ref changed);
                 string? success = changed ? "Stopped %s".printf(appName) : null;
-                ActionRunner.finishAppAction(startedAt, ActionRunner.withDetail(ActionRunner.formatFailures("stop", failed), apiDetail), success);
+                ActionRunner.finishAppAction(startedAt,
+                    ActionRunner.withDetail(ActionRunner.formatFailures("stop", failed), apiDetail), success);
                 return 0;
             });
         }
@@ -102,7 +110,9 @@ namespace Logic {
         }
 
         public static void restartApp (ComposeApp app) {
-            runSingleWithComposeFallback(app, "Restarting %s…".printf(app.name), "Recreating missing containers via compose…", false, false, "Restarting", "Restarted", "restart", ContainerApi.restartContainer);
+            runSingleWithComposeFallback(app, "Restarting %s…".printf(app.name),
+                "Recreating missing containers via compose…", false, false, "Restarting", "Restarted", "restart",
+                ContainerApi.restartContainer);
         }
 
         /*
@@ -281,7 +291,8 @@ namespace Logic {
             string? queryError = null;
             string? apiDetail = null;
             if (declared.length() > 0) {
-                removeOrphansForDeclared(appName, appPath, declaredNames, ref failed, ref apiDetail, ref removed, ref orphanCount, ref queryError);
+                removeOrphansForDeclared(appName, appPath, declaredNames, ref failed, ref apiDetail, ref removed,
+                    ref orphanCount, ref queryError);
             }
             finishOrphanRemoval(startedAt, failed, apiDetail, removed, orphanCount, appName, queryError);
             return 0;
@@ -291,7 +302,8 @@ namespace Logic {
          * Finishes orphan removal with the counted summary: the query
          * error, the failure detail, or the removed/none success line.
          */
-        private static void finishOrphanRemoval (int64 startedAt, GLib.List<string> failed, string? apiDetail, int removed, int orphanCount, string appName, string? queryError) {
+        private static void finishOrphanRemoval (int64 startedAt, GLib.List<string> failed, string? apiDetail,
+            int removed, int orphanCount, string appName, string? queryError) {
             string? error = queryError != null
                 ? queryError
                 : ActionRunner.withDetail(ActionRunner.formatFailures("remove", failed), apiDetail);
@@ -311,7 +323,9 @@ namespace Logic {
          * Queries the engine and removes containers no longer declared.
          * Counts candidates, removals, and failures for the summary.
          */
-        private static void removeOrphansForDeclared (string appName, string appPath, GLib.HashTable<string, bool> declaredNames, ref GLib.List<string> failed, ref string? apiDetail, ref int removed, ref int orphanCount, ref string? queryError) {
+        private static void removeOrphansForDeclared (string appName, string appPath,
+            GLib.HashTable<string, bool> declaredNames, ref GLib.List<string> failed, ref string? apiDetail,
+            ref int removed, ref int orphanCount, ref string? queryError) {
             string? error = null;
             var all = queryAppContainers(appName, out error);
             if (all == null) {
@@ -355,7 +369,8 @@ namespace Logic {
          * Removes one orphan container, recording the name and the
          * first API detail when the removal fails.
          */
-        private static void removeOrphanService (AppService svc, ref GLib.List<string> failed, ref string? apiDetail, ref int removed) {
+        private static void removeOrphanService (AppService svc, ref GLib.List<string> failed, ref string? apiDetail,
+            ref int removed) {
             ActionRunner.pushLog("Removing orphan %s…".printf(svc.name));
             string? detail = null;
             if (ContainerApi.removeContainer(svc.containerName, out detail)) {
@@ -423,7 +438,8 @@ namespace Logic {
          * Collects the port sets allocation must respect: ports
          * claimed elsewhere and this app's own exempt live ports.
          */
-        private static void collectPortInputs (ComposeApp app, string appPath, out GLib.HashTable<string, bool> taken, out GLib.HashTable<string, bool> ownLive) {
+        private static void collectPortInputs (ComposeApp app, string appPath, out GLib.HashTable<string, bool> taken,
+            out GLib.HashTable<string, bool> ownLive) {
             /*
              * Ports claimed elsewhere: other apps' .env values and
              * the ports their containers still claim. Stopped
@@ -467,7 +483,9 @@ namespace Logic {
          * Assigns free ports, saves the .env and logs each assignment.
          * Returns false when the action was already finished on error.
          */
-        private static bool assignAndSavePorts (ComposeApp app, EnvDocument document, GLib.List<string> keys, GLib.HashTable<string, bool> taken, GLib.HashTable<string, bool> ownLive, int64 startedAt, out GLib.List<string> assigned, out bool changed) {
+        private static bool assignAndSavePorts (ComposeApp app, EnvDocument document, GLib.List<string> keys,
+            GLib.HashTable<string, bool> taken, GLib.HashTable<string, bool> ownLive, int64 startedAt,
+            out GLib.List<string> assigned, out bool changed) {
             string? assignError;
             changed = PortAllocator.assignPorts(document, keys, taken, ownLive, out assigned, out assignError);
             if (assignError != null) {
@@ -498,8 +516,9 @@ namespace Logic {
             if (stale.length() == 0) {
                 return null;
             }
+            string joined = ActionRunner.joinNames(stale);
             return ActionRunner.withDetail(
-                "Allocated ports but could not remove old containers: %s.".printf(ActionRunner.joinNames(stale)), apiDetail);
+                "Allocated ports but could not remove old containers: %s.".printf(joined), apiDetail);
         }
 
         /*
@@ -533,7 +552,8 @@ namespace Logic {
          * Recreates a running app so new ports apply, then reports the
          * allocation with a counted success or the first error.
          */
-        private static void finishPortAllocation (string appName, string appPath, ComposeApp app, GLib.List<string> assigned, bool changed, bool cleaned, int64 startedAt, string? error) {
+        private static void finishPortAllocation (string appName, string appPath, ComposeApp app,
+            GLib.List<string> assigned, bool changed, bool cleaned, int64 startedAt, string? error) {
             string? finalError = error;
             string? success = null;
             if (finalError == null && changed && app.running) {
@@ -541,7 +561,8 @@ namespace Logic {
                 var logger = ActionRunner.makeLogger();
                 string? detail = null;
                 if (!ComposeRunner.composeRecreate(appPath, out detail, logger)) {
-                    finalError = ActionRunner.withDetail("Allocated ports but failed to recreate %s.".printf(appName), detail);
+                    finalError = ActionRunner.withDetail("Allocated ports but failed to recreate %s.".printf(appName),
+                        detail);
                 }
             }
             if (finalError == null && changed) {
@@ -549,7 +570,9 @@ namespace Logic {
                 if (app.running) {
                     success = "Allocated ports and recreated %s: %s.".printf(appName, summary);
                 } else if (cleaned) {
-                    success = "Allocated ports for %s: %s. Old containers removed; applies on next start.".printf(appName, summary);
+                    success =
+                        "Allocated ports for %s: %s. Old containers removed; applies on next start.".printf(appName,
+                        summary);
                 } else {
                     success = "Allocated ports for %s: %s. Applies on next start.".printf(appName, summary);
                 }

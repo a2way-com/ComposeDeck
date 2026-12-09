@@ -75,7 +75,8 @@ namespace Views {
             this.applyCheck.set_visible(hasContainers);
             this.applyCheck.set_active(running);
             this.applyCheck.set_tooltip_text(
-                "Runs compose up with --force-recreate, which recreates the containers and starts the app if it is stopped.");
+                "Runs compose up with --force-recreate, which recreates the containers and starts the app if it is " +
+                    "stopped.");
         }
 
         /*

@@ -29,7 +29,7 @@ namespace Logic {
                 return result;
             }
             try {
-                parseContainerArray(body, result);
+                parseContainerArray(body, ref result);
             } catch (GLib.Error e) {
                 return result;
             }
@@ -43,7 +43,9 @@ namespace Logic {
          * a dead socket is forgotten so the next poll redetects.
          */
         private static bool fetchContainerList (string sock, out int httpStatus, out string? body) {
-            if (!EngineTransport.fetchHttp(sock, "GET /containers/json?all=true HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n", EngineTransport.LIST_TIMEOUT, out httpStatus, out body)) {
+            if (!EngineTransport.fetchHttp(sock,
+                "GET /containers/json?all=true HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+                EngineTransport.LIST_TIMEOUT, out httpStatus, out body)) {
                 ComposeService.forgetSocket(sock);
                 return false;
             }
@@ -57,7 +59,7 @@ namespace Logic {
          * Parses the container list JSON into services, skipping
          * entries the engine describes incompletely.
          */
-        private static void parseContainerArray (string body, GLib.List<AppService> result) throws GLib.Error {
+        private static void parseContainerArray (string body, ref GLib.List<AppService> result) throws GLib.Error {
             var parser = new Json.Parser();
             parser.load_from_data(body, -1);
             var root = parser.get_root();
@@ -111,7 +113,8 @@ namespace Logic {
          * Compose origin labels for one listed container: service,
          * project, config files, and working directory.
          */
-        public static void parseContainerLabels (Json.Object obj, out string svcName, out string projectLabel, out string configFiles, out string workingDir) {
+        public static void parseContainerLabels (Json.Object obj, out string svcName, out string projectLabel,
+            out string configFiles, out string workingDir) {
             svcName = "";
             projectLabel = "";
             configFiles = "";
@@ -239,6 +242,11 @@ namespace Logic {
          * body, single-lined and capped) so toasts can name the cause
          * instead of leaving a bare "Failed to ...".
          */
+        private static string buildContainerRequest (string method, string resource) {
+            return method + " /containers/" + resource +
+                " HTTP/1.0\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        }
+
         public static bool containerRequest (string method, string resource, out string? detail) {
             detail = null;
             string? sock = ComposeService.activeSocketPath();
@@ -254,7 +262,7 @@ namespace Logic {
 
             int status;
             string? body;
-            string request = method + " /containers/" + resource + " HTTP/1.0\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            string request = buildContainerRequest(method, resource);
             if (!EngineTransport.fetchHttp(sock, request, EngineTransport.ACTION_TIMEOUT, out status, out body)) {
                 ComposeService.forgetSocket(sock);
                 return false;
@@ -337,7 +345,8 @@ namespace Logic {
 
             int status;
             string? body;
-            string request = "GET /containers/" + name + "/json HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+            string request = "GET /containers/" + name +
+                "/json HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n";
             if (!EngineTransport.fetchHttp(sock, request, EngineTransport.LIST_TIMEOUT, out status, out body)) {
                 ComposeService.forgetSocket(sock);
                 return null;
@@ -402,10 +411,12 @@ namespace Logic {
          * Sends the log request and reads the full response. A short
          * read forgets the socket so the next poll redetects.
          */
-        private static bool readLogResponse (GLib.Socket socket, string? sock, string name, int tail, out GLib.ByteArray response) {
+        private static bool readLogResponse (GLib.Socket socket, string? sock, string name, int tail,
+            out GLib.ByteArray response) {
             response = new GLib.ByteArray();
             string tailParam = tail > 0 ? tail.to_string() : "all";
-            string request = "GET /containers/" + name + "/logs?stdout=1&stderr=1&tail=" + tailParam + " HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+            string request = "GET /containers/" + name + "/logs?stdout=1&stderr=1&tail=" + tailParam +
+                " HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n";
             try {
                 socket.send(request.data, null);
             } catch (GLib.Error e) {

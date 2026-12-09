@@ -10,7 +10,8 @@ namespace Logic {
          * composedeck-* .desktop files, minus the path being saved.
          * Null when the directory cannot be opened.
          */
-        private static GLib.List<string>? managedShortcutEntries (string dirPath, string prefix, string excludePath = "") {
+        private static GLib.List<string>? managedShortcutEntries (string dirPath, string prefix,
+            string excludePath = "") {
             var entries = new GLib.List<string>();
             try {
                 var handle = GLib.Dir.open(dirPath);
@@ -131,7 +132,7 @@ namespace Logic {
                 if (a.port != b.port) {
                     return (int) a.port - (int) b.port;
                 }
-                return strcmp(a.name, b.name);
+                return GLib.strcmp(a.name, b.name);
             });
             return result;
         }
@@ -139,7 +140,8 @@ namespace Logic {
         /*
          * Builds a managed shortcut entry that opens the URL in app mode.
          */
-        public static string buildOwnBrowserShortcut (WebAppBrowser browser, string name, string icon, string url, string fileBase) {
+        public static string buildOwnBrowserShortcut (WebAppBrowser browser, string name, string icon, string url,
+            string fileBase) {
             string safeName = name.replace("\n", " ").replace("\r", " ");
             string safeUrl = url.replace("\"", "%22").replace("\n", "");
             string safeIcon = icon.replace("\n", " ").replace("\r", " ");
@@ -569,7 +571,8 @@ namespace Logic {
          * Writes one rebuilt shortcut and cleans the orphaned profile
          * it replaced. Returns false when nothing was written.
          */
-        private static bool writeRewrittenEntry (string path, string newContent, WebAppBrowser browser, string content, string name) {
+        private static bool writeRewrittenEntry (string path, string newContent, WebAppBrowser browser, string content,
+            string name) {
             string? writeError = null;
             if (!FileUtil.writeText(path, newContent, out writeError)) {
                 return false;
@@ -651,7 +654,8 @@ namespace Logic {
          * an app-mode profile when the name moves. Returns false with
          * an error message for the toast when nothing was written.
          */
-        public static bool savePortShortcut (string appName, uint port, string name, string url, string icon, bool ownBrowser, out string? errorMessage) {
+        public static bool savePortShortcut (string appName, uint port, string name, string url, string icon,
+            bool ownBrowser, out string? errorMessage) {
             errorMessage = null;
             string shortcutName;
             string shortcutUrl;
@@ -682,7 +686,8 @@ namespace Logic {
          * Falls back to the app name, a localhost URL and the app
          * icon for blank fields, and prefixes bare hosts with http.
          */
-        private static void resolveShortcutFields (string appName, uint port, string name, string url, string icon, out string shortcutName, out string shortcutUrl, out string shortcutIcon) {
+        private static void resolveShortcutFields (string appName, uint port, string name, string url, string icon,
+            out string shortcutName, out string shortcutUrl, out string shortcutIcon) {
             shortcutName = name != "" ? name : "%s — localhost:%u".printf(appName, port);
             shortcutUrl = url != "" ? url : "http://localhost:%u".printf(port);
             if (shortcutUrl.index_of("://") < 0) {
@@ -713,7 +718,8 @@ namespace Logic {
          * Resolves the shortcut path and file base for one app port
          * and sweeps the legacy portal entry for the same segment.
          */
-        private static void prepareShortcutPath (string appName, uint port, out string path, out string shortcutFileBase) {
+        private static void prepareShortcutPath (string appName, uint port, out string path,
+            out string shortcutFileBase) {
             path = shortcutPathFor(appName, port);
             shortcutFileBase = GLib.Path.get_basename(path);
             if (shortcutFileBase.has_suffix(".desktop")) {
@@ -730,7 +736,8 @@ namespace Logic {
             errorMessage = null;
             var browser = WebAppBrowser.resolve(Application.getState().webAppBrowser);
             if (browser == null) {
-                errorMessage = "No app-mode browser found. Install Chromium, Chrome, Brave, Edge, Vivaldi, or GNOME Web.";
+                errorMessage =
+                    "No app-mode browser found. Install Chromium, Chrome, Brave, Edge, Vivaldi, or GNOME Web.";
             }
             return browser;
         }
@@ -762,7 +769,8 @@ namespace Logic {
          * the old name is no longer shared. Returns false with an
          * error message when nothing was written.
          */
-        private static bool writeShortcutFile (string path, string content, string oldProfileName, out string? errorMessage) {
+        private static bool writeShortcutFile (string path, string content, string oldProfileName,
+            out string? errorMessage) {
             errorMessage = null;
             string? writeError = null;
             if (!FileUtil.writeText(path, content, out writeError)) {
@@ -834,7 +842,8 @@ namespace Logic {
          * Cleans the legacy portal entry and the orphaned profile, if
          * the removed shortcut owned one alone.
          */
-        private static void cleanupRemovedShortcut (string appName, uint port, string path, bool profileMode, string name) {
+        private static void cleanupRemovedShortcut (string appName, uint port, string path, bool profileMode,
+            string name) {
             cleanupLegacyPortalEntriesFor(legacySegment(appName, port));
             if (profileMode && name != "" && !webAppProfileShared(name, path)) {
                 cleanupWebAppProfile(name);

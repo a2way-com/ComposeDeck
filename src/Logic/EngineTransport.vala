@@ -23,7 +23,8 @@ namespace Logic {
                 return null;
             }
             try {
-                var socket = new GLib.Socket(GLib.SocketFamily.UNIX, GLib.SocketType.STREAM, GLib.SocketProtocol.DEFAULT);
+                var socket = new GLib.Socket(GLib.SocketFamily.UNIX, GLib.SocketType.STREAM,
+                    GLib.SocketProtocol.DEFAULT);
                 socket.set_blocking(false);
                 try {
                     socket.connect(new GLib.UnixSocketAddress(sock), null);
@@ -99,7 +100,8 @@ namespace Logic {
          * (no socket, send/read error); HTTP error statuses still
          * return true so callers decide whether to forget the socket.
          */
-        public static bool fetchHttp (string sock, string request, uint timeoutSeconds, out int status, out string? body) {
+        public static bool fetchHttp (string sock, string request, uint timeoutSeconds, out int status,
+            out string? body) {
             status = -1;
             body = null;
             var socket = openSocket(sock, timeoutSeconds);

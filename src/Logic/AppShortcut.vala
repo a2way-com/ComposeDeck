@@ -45,7 +45,8 @@ namespace Logic {
          * Reads the display name, launch URL, icon and app-mode flag
          * out of one managed .desktop file.
          */
-        private static void scanShortcutFields (string rawText, out string name, out string url, out string icon, out bool ownBrowser) {
+        private static void scanShortcutFields (string rawText, out string name, out string url, out string icon,
+            out bool ownBrowser) {
             name = "";
             url = "";
             icon = "";

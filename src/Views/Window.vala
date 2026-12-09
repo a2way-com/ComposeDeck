@@ -19,7 +19,8 @@ namespace Views {
          * Call the C symbol directly to avoid that false positive.
          */
         [CCode (cname = "gtk_style_context_add_provider_for_display", cheader_filename = "gtk/gtk.h")]
-        private extern static void add_provider_for_display (Gdk.Display display, Gtk.StyleProvider provider, uint priority);
+        private extern static void add_provider_for_display (Gdk.Display display, Gtk.StyleProvider provider,
+            uint priority);
 
         private Logic.State state;
 

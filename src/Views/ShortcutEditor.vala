@@ -51,9 +51,8 @@ namespace Views {
             bool exists = ShortcutEditor.exists(this.appName, this.port);
 
             if (exists) {
-                try {
-                    string rawText;
-                    GLib.FileUtils.get_contents (this.portShortcutPath (), out rawText);
+                string? rawText = Logic.FileUtil.readText (this.portShortcutPath ());
+                if (rawText != null) {
                     foreach (var line in rawText.split ("\n")) {
                         if (line.has_prefix("Name=")) {
                             name = line.substring(5).strip();
@@ -66,8 +65,6 @@ namespace Views {
                             if (eq >= 0) ownBrowser = line.substring(eq + 1).strip() == "true";
                         }
                     }
-                } catch (Error e) {
-                    // Fall back to defaults.
                 }
             }
 
@@ -225,25 +222,20 @@ namespace Views {
 
                 var existing = GLib.File.new_for_path(path);
                 if (existing.query_exists()) {
-                    try {
-                        string oldContent;
-                        GLib.FileUtils.get_contents (path, out oldContent);
-                        if (oldContent.contains("--application-mode")) {
-                            string oldName = "";
-                            foreach (var line in oldContent.split("\n")) {
-                                if (line.has_prefix("Name=")) {
-                                    oldName = line.substring(5).strip();
-                                }
-                            }
-                            if (browser.profileMode) {
-                                string newName = shortcutName.replace("\n", " ").replace("\r", " ");
-                                Logic.ComposeDeck.moveWebAppProfile(oldName, newName);
-                            } else {
-                                oldProfileName = oldName;
+                    string? oldContent = Logic.FileUtil.readText (path);
+                    if (oldContent != null && oldContent.contains("--application-mode")) {
+                        string oldName = "";
+                        foreach (var line in oldContent.split("\n")) {
+                            if (line.has_prefix("Name=")) {
+                                oldName = line.substring(5).strip();
                             }
                         }
-                    } catch (Error e) {
-                        // Best effort; save proceeds.
+                        if (browser.profileMode) {
+                            string newName = shortcutName.replace("\n", " ").replace("\r", " ");
+                            Logic.ComposeDeck.moveWebAppProfile(oldName, newName);
+                        } else {
+                            oldProfileName = oldName;
+                        }
                     }
                 }
 
@@ -263,16 +255,8 @@ namespace Views {
                     "Categories=Network;\n";
             }
 
-            try {
-                var file = GLib.File.new_for_path(path);
-                var stream = file.replace(null, false, GLib.FileCreateFlags.REPLACE_DESTINATION, null);
-                var data = new uint8[content.length];
-                for (int i = 0; i < content.length; i++) {
-                    data[i] = (uint8) content[i];
-                }
-                stream.write_all(data, null);
-                stream.close(null);
-            } catch (Error e) {
+            string? writeError = null;
+            if (!Logic.FileUtil.writeText (path, content, out writeError)) {
                 state.actionError = "Could not create the application shortcut.";
                 state.changed();
                 return;
@@ -294,17 +278,14 @@ namespace Views {
 
             string name = "";
             bool profileMode = false;
-            try {
-                string content;
-                GLib.FileUtils.get_contents (path, out content);
-                profileMode = content.contains("--application-mode");
-                foreach (var line in content.split("\n")) {
+            string? existingContent = Logic.FileUtil.readText (path);
+            if (existingContent != null) {
+                profileMode = existingContent.contains("--application-mode");
+                foreach (var line in existingContent.split("\n")) {
                     if (line.has_prefix("Name=")) {
                         name = line.substring(5).strip();
                     }
                 }
-            } catch (Error e) {
-                // Best effort; still remove the shortcut below.
             }
 
             try {

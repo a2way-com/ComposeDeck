@@ -42,14 +42,13 @@ namespace Views {
         private Logic.State state;
         private List<Views.OverviewCard> cards = new List<Views.OverviewCard> ();
         private string activeFilter = "all";
-        private bool progressStick = true;
-        private bool progressAdjusting = false;
+        private Views.ProgressLogHelper progressLog = new Views.ProgressLogHelper ();
 
         public OverviewPage () {
             this.state = Logic.Application.getState();
             this.state.changed.connect(this.render);
             this.state.action_log_changed.connect(this.renderProgressLog);
-            this.progressScroll.get_vadjustment ().value_changed.connect (this.onProgressScrollChanged);
+            this.progressLog.bindScroll (this.progressScroll);
             this.startAllButton.clicked.connect(this.onStartAllClicked);
             this.stopAllButton.clicked.connect(this.onStopAllClicked);
             this.restartAllButton.clicked.connect(this.onRestartAllClicked);
@@ -107,11 +106,14 @@ namespace Views {
             return true;
         }
 
+        private const int CARD_WIDTH = 280;
+        private const int CARD_GAP = 16;
+
         private int estimateColumns () {
             int count = (int) this.cards.length ();
             if (count == 0) return 1;
             int width = this.flowBox.get_width ();
-            int columns = width / (280 + 16);
+            int columns = width / (CARD_WIDTH + CARD_GAP);
             if (columns < 1) columns = 1;
             if (columns > count) columns = count;
             return columns;
@@ -139,19 +141,7 @@ namespace Views {
         }
 
         private void updateFreshness () {
-            if (this.state.lastUpdated == 0) {
-                this.updatedLabel.set_text ("");
-                return;
-            }
-            int64 now = GLib.get_monotonic_time() / 1000 / 1000;
-            int64 age = now - this.state.lastUpdated;
-            if (age <= 1) {
-                this.updatedLabel.set_text ("Updated just now");
-            } else if (age < 60) {
-                this.updatedLabel.set_text ("Updated %d s ago".printf ((int) age));
-            } else {
-                this.updatedLabel.set_text ("Updated %d min ago".printf ((int) (age / 60)));
-            }
+            this.updatedLabel.set_text (Logic.AppStatus.freshnessLabel (this.state.lastUpdated));
         }
 
         private void updateStats () {
@@ -161,21 +151,19 @@ namespace Views {
             int partialCount = 0;
             foreach (var app in this.state.apps) {
                 total++;
-                if (app.serviceCount == 0) {
-                    // never started, count as stopped
-                    stoppedCount++;
-                } else if (app.runningCount == app.serviceCount) {
+                int rank = Logic.AppStatus.rankForCounts (app.serviceCount, app.runningCount);
+                if (rank == 0) {
                     runningCount++;
-                } else if (app.runningCount > 0) {
+                } else if (rank == 1) {
                     partialCount++;
                 } else {
                     stoppedCount++;
                 }
             }
             this.totalValue.set_text(total.to_string());
-            this.runningValue.set_markup("<span foreground='#4CAF50'><b>%d</b></span>".printf(runningCount));
-            this.stoppedValue.set_markup("<span foreground='#F44336'><b>%d</b></span>".printf(stoppedCount));
-            this.partialValue.set_markup("<span foreground='#FFA500'><b>%d</b></span>".printf(partialCount));
+            this.runningValue.set_markup("<span foreground='%s'><b>%d</b></span>".printf (Logic.AppStatus.RUNNING, runningCount));
+            this.stoppedValue.set_markup("<span foreground='%s'><b>%d</b></span>".printf (Logic.AppStatus.STOPPED, stoppedCount));
+            this.partialValue.set_markup("<span foreground='%s'><b>%d</b></span>".printf (Logic.AppStatus.PARTIAL, partialCount));
         }
 
         private void updateBulkButtons () {
@@ -183,14 +171,7 @@ namespace Views {
             bool hasContainers = false;
             foreach (var app in this.state.apps) {
                 if (app.serviceCount > 0 && app.runningCount < app.serviceCount) hasStopped = true;
-                if (!hasContainers) {
-                    foreach (var service in app.services) {
-                        if (service.containerName != "") {
-                            hasContainers = true;
-                            break;
-                        }
-                    }
-                }
+                if (!hasContainers && app.hasContainers) hasContainers = true;
             }
             bool reachable = this.state.engineReachable;
             this.startAllButton.set_visible(!this.state.actionInProgress && reachable && hasStopped);
@@ -221,65 +202,9 @@ namespace Views {
             } else {
                 this.progressTitle.set_text (title);
             }
-            string newText = this.state.actionLog != "" ? this.state.actionLog : "Starting…";
-            var buffer = this.progressView.get_buffer ();
-            Gtk.TextIter startIter, endIter;
-            buffer.get_start_iter (out startIter);
-            buffer.get_end_iter (out endIter);
-            string current = buffer.get_text (startIter, endIter, false);
-            if (current != newText) {
-                // Sticky tail-follow: a fresh log always starts at the
-                // bottom; afterwards only the user's own scrolling flips
-                // between following and staying put, so a mistimed scroll
-                // can never strand the view at the top.
-                bool fresh = current == "" || current == "Starting…" ||
-                    (newText.length < current.length && !newText.has_prefix (current));
-                if (fresh) this.progressStick = true;
-                bool canAppend = current != "" && newText.has_prefix (current);
-                this.progressAdjusting = true;
-                if (canAppend) {
-                    Gtk.TextIter end;
-                    buffer.get_end_iter (out end);
-                    buffer.insert (ref end, newText.substring (current.length), -1);
-                } else {
-                    buffer.set_text (newText, -1);
-                }
-                if (this.progressStick) {
-                    Gtk.TextIter e;
-                    buffer.get_end_iter (out e);
-                    this.progressView.scroll_to_iter (e, 0.0, true, 0.0, 1.0);
-                }
-                this.progressAdjusting = false;
-                bool stick = this.progressStick;
-                double restore = this.progressScroll.get_vadjustment ().get_value ();
-                GLib.Idle.add (() => {
-                    this.progressAdjusting = true;
-                    var a = this.progressScroll.get_vadjustment ();
-                    if (stick) {
-                        Gtk.TextIter e2;
-                        buffer.get_end_iter (out e2);
-                        this.progressView.scroll_to_iter (e2, 0.0, true, 0.0, 1.0);
-                        a.set_value (double.max (a.get_upper () - a.get_page_size (), 0));
-                    } else {
-                        double maxPos = double.max (a.get_upper () - a.get_page_size (), 0);
-                        a.set_value (double.min (restore, maxPos));
-                    }
-                    this.progressAdjusting = false;
-                    return GLib.Source.REMOVE;
-                });
-            }
+            string newText = this.state.actionLog != "" ? this.state.actionLog : Views.ProgressLogHelper.PLACEHOLDER;
+            this.progressLog.update (this.progressScroll, this.progressView, newText);
             this.progressDismissButton.set_visible (!this.state.actionInProgress);
-        }
-
-        /*
-         * Remembers whether the user is parked at the bottom of the
-         * progress log. Programmatic scrolls are guarded out, so only
-         * the user's own scrolling flips tail-follow on and off.
-         */
-        private void onProgressScrollChanged () {
-            if (this.progressAdjusting) return;
-            var adj = this.progressScroll.get_vadjustment ();
-            this.progressStick = adj.get_value () >= adj.get_upper () - adj.get_page_size () - 8.0;
         }
 
         private void onProgressCopyClicked () {
@@ -316,8 +241,8 @@ namespace Views {
             }
 
             matching.sort ((a, b) => {
-                int ra = OverviewPage.statusRank (a);
-                int rb = OverviewPage.statusRank (b);
+                int ra = Logic.AppStatus.rankForCounts (a.serviceCount, a.runningCount);
+                int rb = Logic.AppStatus.rankForCounts (b.serviceCount, b.runningCount);
                 if (ra != rb) return ra - rb;
                 if (a.name < b.name) return -1;
                 if (a.name > b.name) return 1;
@@ -360,13 +285,7 @@ namespace Views {
                 card.add_controller(click);
                 card.set_cursor_from_name ("pointer");
 
-                string status = app.serviceCount == 0
-                    ? "never started"
-                    : app.runningCount == app.serviceCount
-                        ? "running"
-                        : app.runningCount > 0
-                            ? "%d of %d services running".printf (app.runningCount, app.serviceCount)
-                            : "stopped";
+                string status = Logic.AppStatus.rankLabelForCounts (app.serviceCount, app.runningCount);
                 string summary = "%s, %s, %d service%s".printf (
                     app.name,
                     status,
@@ -398,10 +317,7 @@ namespace Views {
         }
 
         private static int statusRank (ComposeApp app) {
-            if (app.serviceCount == 0) return 2;
-            if (app.runningCount == app.serviceCount) return 0;
-            if (app.runningCount > 0) return 1;
-            return 2;
+            return Logic.AppStatus.rankForCounts (app.serviceCount, app.runningCount);
         }
 
         private bool matchesFilter (ComposeApp app) {

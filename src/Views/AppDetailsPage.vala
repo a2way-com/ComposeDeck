@@ -46,14 +46,13 @@ namespace Views {
         private GLib.SimpleActionGroup stopActions;
         private List<Adw.PreferencesGroup> serviceGroups = new List<Adw.PreferencesGroup> ();
         private List<Adw.PreferencesRow> shortcutRows = new List<Adw.PreferencesRow> ();
-        private bool progressStick = true;
-        private bool progressAdjusting = false;
+        private Views.ProgressLogHelper progressLog = new Views.ProgressLogHelper ();
 
         public AppDetailsPage () {
             this.state = Logic.Application.getState();
             this.state.changed.connect(this.render);
             this.state.action_log_changed.connect(this.renderProgressLog);
-            this.progressScroll.get_vadjustment ().value_changed.connect (this.onProgressScrollChanged);
+            this.progressLog.bindScroll (this.progressScroll);
             this.openButton.clicked.connect(this.onOpenDirClicked);
             this.pathCopyButton.clicked.connect(this.onPathCopyClicked);
             this.composeButton.clicked.connect(this.onComposeClicked);
@@ -91,37 +90,12 @@ namespace Views {
 
             int runningCount = selected.runningCount;
             int serviceCount = selected.serviceCount;
-            string statusText;
-            string dotColor;
-            if (serviceCount == 0) {
-                statusText = "Never started";
-                dotColor = "#9E9E9E";
-            } else if (runningCount == serviceCount) {
-                statusText = "Running";
-                dotColor = "#4CAF50";
-            } else if (runningCount > 0) {
-                statusText = "%d of %d running".printf(runningCount, serviceCount);
-                dotColor = "#FFA500";
-            } else {
-                statusText = "All stopped";
-                dotColor = "#F44336";
-            }
+            string statusText = Logic.AppStatus.labelForCounts (serviceCount, runningCount);
+            string dotColor = Logic.AppStatus.dotColorForCounts (serviceCount, runningCount);
             string markup = "<span foreground='%s' size='large'>●</span> %s".printf(dotColor, statusText);
             statusRow.set_subtitle(markup);
 
-            if (this.state.lastUpdated == 0) {
-                this.refreshedLabel.set_text ("");
-            } else {
-                int64 now = GLib.get_monotonic_time() / 1000 / 1000;
-                int64 age = now - this.state.lastUpdated;
-                if (age <= 1) {
-                    this.refreshedLabel.set_text ("Updated just now");
-                } else if (age < 60) {
-                    this.refreshedLabel.set_text ("Updated %d s ago".printf ((int) age));
-                } else {
-                    this.refreshedLabel.set_text ("Updated %d min ago".printf ((int) (age / 60)));
-                }
-            }
+            this.refreshedLabel.set_text (Logic.AppStatus.freshnessLabel (this.state.lastUpdated));
 
             // The Stop split stays visible whenever services are declared,
             // not just while containers exist: volumes and images are
@@ -201,65 +175,9 @@ namespace Views {
             }
             this.progressTitleRow.set_subtitle (summary);
 
-            string newText = this.state.actionLog != "" ? this.state.actionLog : "Starting…";
-            var buffer = this.progressView.get_buffer ();
-            Gtk.TextIter startIter, endIter;
-            buffer.get_start_iter (out startIter);
-            buffer.get_end_iter (out endIter);
-            string current = buffer.get_text (startIter, endIter, false);
-            if (current != newText) {
-                // Sticky tail-follow: a fresh log always starts at the
-                // bottom; afterwards only the user's own scrolling flips
-                // between following and staying put, so a mistimed scroll
-                // can never strand the view at the top.
-                bool fresh = current == "" || current == "Starting…" ||
-                    (newText.length < current.length && !newText.has_prefix (current));
-                if (fresh) this.progressStick = true;
-                bool canAppend = current != "" && newText.has_prefix (current);
-                this.progressAdjusting = true;
-                if (canAppend) {
-                    Gtk.TextIter end;
-                    buffer.get_end_iter (out end);
-                    buffer.insert (ref end, newText.substring (current.length), -1);
-                } else {
-                    buffer.set_text (newText, -1);
-                }
-                if (this.progressStick) {
-                    Gtk.TextIter e;
-                    buffer.get_end_iter (out e);
-                    this.progressView.scroll_to_iter (e, 0.0, true, 0.0, 1.0);
-                }
-                this.progressAdjusting = false;
-                bool stick = this.progressStick;
-                double restore = this.progressScroll.get_vadjustment ().get_value ();
-                GLib.Idle.add (() => {
-                    this.progressAdjusting = true;
-                    var a = this.progressScroll.get_vadjustment ();
-                    if (stick) {
-                        Gtk.TextIter e2;
-                        buffer.get_end_iter (out e2);
-                        this.progressView.scroll_to_iter (e2, 0.0, true, 0.0, 1.0);
-                        a.set_value (double.max (a.get_upper () - a.get_page_size (), 0));
-                    } else {
-                        double maxPos = double.max (a.get_upper () - a.get_page_size (), 0);
-                        a.set_value (double.min (restore, maxPos));
-                    }
-                    this.progressAdjusting = false;
-                    return GLib.Source.REMOVE;
-                });
-            }
+            string newText = this.state.actionLog != "" ? this.state.actionLog : Views.ProgressLogHelper.PLACEHOLDER;
+            this.progressLog.update (this.progressScroll, this.progressView, newText);
             this.progressDismissButton.set_visible (!this.state.actionInProgress);
-        }
-
-        /*
-         * Remembers whether the user is parked at the bottom of the
-         * progress log. Programmatic scrolls are guarded out, so only
-         * the user's own scrolling flips tail-follow on and off.
-         */
-        private void onProgressScrollChanged () {
-            if (this.progressAdjusting) return;
-            var adj = this.progressScroll.get_vadjustment ();
-            this.progressStick = adj.get_value () >= adj.get_upper () - adj.get_page_size () - 8.0;
         }
 
         private void onProgressCopyClicked () {
@@ -323,60 +241,19 @@ namespace Views {
          * app-mode browsers also work from inside the Flatpak sandbox.
          */
         private void launchShortcut (Logic.AppShortcut shortcut) {
-            string[] argv = { "flatpak-spawn", "--host", "gio", "launch", shortcut.path };
-            try {
-                var process = new GLib.Subprocess.newv(argv,
-                    GLib.SubprocessFlags.STDOUT_SILENCE | GLib.SubprocessFlags.STDERR_SILENCE);
-                if (process.wait_check(null)) return;
-            } catch (Error e) {
-                // Fall back to opening the URL directly.
-            }
-
-            if (shortcut.url == "") {
-                var state = Logic.Application.getState();
-                state.actionError = "Could not open shortcut.";
-                state.changed();
-                return;
-            }
-
-            try {
-                GLib.AppInfo.launch_default_for_uri(shortcut.url, null);
-            } catch (Error e) {
-                var state = Logic.Application.getState();
-                state.actionError = "Could not open %s".printf(shortcut.url);
-                state.changed();
-            }
+            Logic.ComposeDeck.launchShortcut (shortcut);
         }
 
         private void onOpenDirClicked () {
             var selected = this.state.selectedApp;
             if (selected == null) return;
-            try {
-                var file = GLib.File.new_for_path(selected.path);
-                GLib.AppInfo.launch_default_for_uri(file.get_uri(), null);
-            } catch (Error e) {
-                // Ignore; file manager may be unavailable in sandbox.
-            }
+            Logic.ComposeDeck.openPath (selected.path);
         }
 
         private void onComposeClicked () {
             var selected = this.state.selectedApp;
             if (selected == null) return;
-            string[] composeFiles = {
-                "compose.yaml", "compose.yml",
-                "docker-compose.yaml", "docker-compose.yml"
-            };
-            foreach (var fname in composeFiles) {
-                var f = GLib.File.new_for_path(selected.path + "/" + fname);
-                if (f.query_exists()) {
-                    try {
-                        GLib.AppInfo.launch_default_for_uri(f.get_uri(), null);
-                    } catch (Error e) {
-                        // Ignore.
-                    }
-                    break;
-                }
-            }
+            Logic.ComposeDeck.openComposeFile (selected.path);
         }
 
         private void onPathCopyClicked () {
@@ -510,16 +387,11 @@ namespace Views {
             var selected = this.state.selectedApp;
             if (selected == null) return;
 
-            var names = new StringBuilder ();
-            foreach (var service in selected.services) {
-                if (!service.orphan) continue;
-                if (names.len > 0) names.append (", ");
-                names.append (service.name);
-            }
-            if (names.len == 0) return;
+            string names = selected.orphanNamesCsv;
+            if (names == "") return;
 
             var dialog = new Views.OrphansDialog (
-                names.str);
+                names);
             dialog.response.connect ((d, response) => {
                 if (response == "remove") {
                     Logic.ComposeDeck.removeOrphans (selected);

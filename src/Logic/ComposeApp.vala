@@ -17,6 +17,27 @@ namespace Logic {
         public int envVarCount { get; set; }
         public GLib.List<AppService> services;
 
+        public bool hasContainers {
+            get {
+                foreach (var service in this.services) {
+                    if (service.containerName != "") return true;
+                }
+                return false;
+            }
+        }
+
+        public string orphanNamesCsv {
+            get {
+                var names = new StringBuilder ();
+                foreach (var service in this.services) {
+                    if (!service.orphan) continue;
+                    if (names.len > 0) names.append (", ");
+                    names.append (service.name);
+                }
+                return names.str;
+            }
+        }
+
         public ComposeApp (string name, string path, bool running) {
             this.name = name;
             this.path = path;

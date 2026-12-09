@@ -61,13 +61,11 @@ namespace Logic {
             var file = GLib.File.new_for_path (path);
             if (!file.query_exists ()) return document;
 
-            try {
-                string text;
-                GLib.FileUtils.get_contents (path, out text);
-                document.parse (text);
-            } catch (Error e) {
-                error = e.message;
+            string text;
+            if (!Logic.FileUtil.readTextWithError (path, out text, out error)) {
+                return document;
             }
+            document.parse (text);
             return document;
         }
 
@@ -75,29 +73,19 @@ namespace Logic {
             error = null;
             this.sortEntries ();
 
-            try {
-                var file = GLib.File.new_for_path (path);
-                var stream = file.replace (null, false, GLib.FileCreateFlags.NONE, null);
-                string text = this.toText ();
-                var data = new uint8[text.length];
-                for (int i = 0; i < text.length; i++) {
-                    data[i] = (uint8) text[i];
-                }
-                stream.write_all (data, null);
-                stream.close (null);
-
-                // Dotenv files commonly hold credentials; keep them private.
-                try {
-                    file.set_attribute_uint32 ("unix::mode", 384,
-                        GLib.FileQueryInfoFlags.NONE, null);
-                } catch (Error e) {
-                    // Not fatal; the values are saved.
-                }
-                return true;
-            } catch (Error e) {
-                error = e.message;
+            string text = this.toText ();
+            if (!Logic.FileUtil.writeText (path, text, out error)) {
                 return false;
             }
+
+            // Dotenv files commonly hold credentials; keep them private.
+            try {
+                GLib.File.new_for_path (path).set_attribute_uint32 ("unix::mode", 0600,
+                    GLib.FileQueryInfoFlags.NONE, null);
+            } catch (Error e) {
+                warning ("Could not chmod .env: %s".printf (e.message));
+            }
+            return true;
         }
 
         public GLib.List<EnvLine> entries () {
@@ -130,22 +118,9 @@ namespace Logic {
          * markers removed. A blank line ends the block.
          */
         public string commentFor (EnvLine line) {
-            int end = -1;
-            int index = 0;
-            foreach (var candidate in this.lines) {
-                if (candidate == line) {
-                    end = index;
-                    break;
-                }
-                index++;
-            }
+            int start, end;
+            this.blockRangeFor (line, out start, out end);
             if (end < 0) return "";
-
-            int start = end;
-            while (start > 0 &&
-                   this.lines.nth_data (start - 1).kind == EnvLineKind.COMMENT) {
-                start--;
-            }
 
             var text = new StringBuilder ();
             for (int i = start; i < end; i++) {
@@ -208,22 +183,10 @@ namespace Logic {
          * stacked blank lines.
          */
         public void removeEntry (EnvLine line) {
-            int end = -1;
-            int index = 0;
-            foreach (var candidate in this.lines) {
-                if (candidate == line) {
-                    end = index;
-                    break;
-                }
-                index++;
-            }
+            int start, end;
+            this.blockRangeFor (line, out start, out end);
             if (end < 0) return;
 
-            int start = end;
-            while (start > 0 &&
-                    this.lines.nth_data (start - 1).kind == EnvLineKind.COMMENT) {
-                start--;
-            }
             while (start > 0 &&
                     this.lines.nth_data (start - 1).kind == EnvLineKind.BLANK) {
                 start--;
@@ -234,6 +197,30 @@ namespace Logic {
             while (this.lines.length () > 0 &&
                     this.lines.nth_data (0).kind == EnvLineKind.BLANK) {
                 this.lines.remove (this.lines.nth_data (0));
+            }
+        }
+
+        /*
+         * Locates the comment block directly above an entry: end is the
+         * entry index, start is the first contiguous COMMENT line above
+         * it. Both are -1 when the line is not in the document.
+         */
+        private void blockRangeFor (EnvLine line, out int start, out int end) {
+            end = -1;
+            start = -1;
+            int index = 0;
+            foreach (var candidate in this.lines) {
+                if (candidate == line) {
+                    end = index;
+                    break;
+                }
+                index++;
+            }
+            if (end < 0) return;
+            start = end;
+            while (start > 0 &&
+                    this.lines.nth_data (start - 1).kind == EnvLineKind.COMMENT) {
+                start--;
             }
         }
 

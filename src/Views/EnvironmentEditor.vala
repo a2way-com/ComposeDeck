@@ -52,13 +52,7 @@ namespace Views {
             this.exampleAddButton.clicked.connect (this.onExampleAddClicked);
             this.exampleDropDown.notify["selected"].connect (this.updateExampleComment);
 
-            bool hasContainers = false;
-            foreach (var service in app.services) {
-                if (service.containerName != "") {
-                    hasContainers = true;
-                    break;
-                }
-            }
+            bool hasContainers = this.app.hasContainers;
             bool running = app.runningCount > 0;
             this.applyCheck.set_visible (hasContainers);
             this.applyCheck.set_active (running);

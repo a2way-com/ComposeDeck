@@ -49,9 +49,9 @@ namespace Views {
                 subtitle = "Orphan container · " + subtitle;
             }
             if (this.service.healthStatus != "") {
-                string hColor = this.service.healthStatus == "healthy" ? "#4CAF50"
-                    : this.service.healthStatus == "unhealthy" ? "#F44336"
-                    : "#FFA500";
+                string hColor = this.service.healthStatus == "healthy" ? Logic.AppStatus.RUNNING
+                    : this.service.healthStatus == "unhealthy" ? Logic.AppStatus.STOPPED
+                    : Logic.AppStatus.PARTIAL;
                 subtitle = "%s · <span foreground='%s'>%s</span>".printf (subtitle, hColor, this.service.healthStatus);
                 this.headerRow.set_use_markup (true);
             }
@@ -59,8 +59,8 @@ namespace Views {
 
             var dotLabel = new Gtk.Label (null);
             string dotColor = this.service.running
-                ? "#4CAF50"
-                : (this.service.statusText == "Not created" ? "#9E9E9E" : "#F44336");
+                ? Logic.AppStatus.RUNNING
+                : (this.service.statusText == "Not created" ? Logic.AppStatus.NEVER : Logic.AppStatus.STOPPED);
             dotLabel.set_markup ("<span foreground='%s'>●</span>".printf (dotColor));
             dotLabel.set_valign (Gtk.Align.CENTER);
             this.headerRow.add_prefix (dotLabel);
@@ -97,7 +97,7 @@ namespace Views {
 
         private void populatePorts () {
             var ports = new List<AppPort> ();
-            string seenKeys = "";
+            var seenKeys = new GLib.HashTable<string, bool> (str_hash, str_equal);
             foreach (var port in this.service.ports) {
                 /*
                  * Exposed but unpublished ports (no host binding) are not
@@ -107,8 +107,8 @@ namespace Views {
                  */
                 if (port.publicPort <= 0) continue;
                 string key = "%d:%d:%s".printf (port.publicPort, port.privatePort, port.protocol);
-                if (seenKeys.index_of (key) >= 0) continue;
-                seenKeys = seenKeys + key + "|";
+                if (seenKeys.contains (key)) continue;
+                seenKeys.insert (key, true);
                 ports.append (port);
             }
 

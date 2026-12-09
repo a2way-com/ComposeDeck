@@ -27,12 +27,8 @@ namespace Logic {
          * cannot be read.
          */
         public static AppShortcut? load (string path, uint port) {
-            string rawText;
-            try {
-                GLib.FileUtils.get_contents (path, out rawText);
-            } catch (Error e) {
-                return null;
-            }
+            string? rawText = Logic.FileUtil.readText (path);
+            if (rawText == null) return null;
 
             string name = "";
             string url = "";

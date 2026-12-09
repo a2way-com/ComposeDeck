@@ -80,7 +80,7 @@ namespace Views {
             this.logsGeneration++;
             int generation = this.logsGeneration;
             this.logView.get_buffer ().set_text ("Loading logs...");
-            new GLib.Thread<int> (null, () => {
+            Logic.ComposeDeck.runDetached (() => {
                 string? logs = Logic.ComposeService.containerLogs (this.containerName, tail);
                 string text = logs != null && logs != "" ? logs : "No logs available.";
                 GLib.MainContext.default ().invoke (() => {
@@ -102,13 +102,15 @@ namespace Views {
                     var file = fileDialog.save.end (result);
                     if (file == null) return;
                     string text = this.logText ();
-                    var stream = file.replace (null, false, GLib.FileCreateFlags.REPLACE_DESTINATION, null);
-                    var data = new uint8[text.length];
-                    for (int i = 0; i < text.length; i++) {
-                        data[i] = (uint8) text[i];
+                    string? localPath = file.get_path ();
+                    if (localPath != null) {
+                        string? writeError = null;
+                        if (!Logic.FileUtil.writeText (localPath, text, out writeError)) return;
+                    } else {
+                        var stream = file.replace (null, false, GLib.FileCreateFlags.REPLACE_DESTINATION, null);
+                        stream.write_all (text.data, null);
+                        stream.close (null);
                     }
-                    stream.write_all (data, null);
-                    stream.close (null);
                     var state = Logic.Application.getState ();
                     state.actionSuccess = "Logs saved.";
                     state.changed ();

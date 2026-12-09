@@ -24,57 +24,28 @@ namespace Views {
 
         public OverviewCard (ComposeApp app) {
             this.app = app;
+            this.setupActions ();
             this.render();
         }
 
-        private void render () {
-            string dotColor;
-            if (this.app.serviceCount == 0) {
-                dotColor = "#9E9E9E";
-            } else if (this.app.runningCount == this.app.serviceCount) {
-                dotColor = "#4CAF50";
-            } else if (this.app.runningCount > 0) {
-                dotColor = "#FFA500";
-            } else {
-                dotColor = "#F44336";
-            }
-            this.indicator.set_markup("<span foreground='%s' size='large'>●</span>".printf(dotColor));
-
-            this.nameLabel.set_text(this.app.name);
-
-            string statusText;
-            if (this.app.serviceCount == 0) {
-                statusText = "Never started";
-            } else if (this.app.runningCount == this.app.serviceCount) {
-                statusText = "Running";
-            } else if (this.app.runningCount > 0) {
-                statusText = "%d of %d running".printf(this.app.runningCount, this.app.serviceCount);
-            } else {
-                statusText = "All stopped";
-            }
-            this.statusLabel.set_text(statusText);
-
-            int totalServices = this.app.serviceCount;
-            this.serviceLabel.set_text("%d service%s".printf(totalServices, totalServices == 1 ? "" : "s"));
-
-            bool busy = Logic.Application.getState().actionInProgress;
-            this.startButton.set_visible(!busy && !this.app.running);
-            this.stopButton.set_visible(!busy && this.app.serviceCount > 0);
-            this.restartButton.set_visible(!busy && this.app.running);
-
+        /*
+         * One-time wiring: action groups and button signals. render()
+         * only refreshes labels and visibility, so repeated renders
+         * never double-connect signals.
+         */
+        private void setupActions () {
             var stopActions = new GLib.SimpleActionGroup ();
-            var currentApp = this.app;
             var down = new GLib.SimpleAction ("down", null);
             down.activate.connect (() => {
-                Logic.ComposeDeck.downApp (currentApp);
+                Logic.ComposeDeck.downApp (this.app);
             });
             stopActions.add_action (down);
             var wipe = new GLib.SimpleAction ("wipe", null);
             wipe.activate.connect (() => {
-                var dialog = new Views.WipeDialog (currentApp.name);
+                var dialog = new Views.WipeDialog (this.app.name);
                 dialog.response.connect ((d, response) => {
                     if (response == "wipe") {
-                        Logic.ComposeDeck.wipeApp (currentApp);
+                        Logic.ComposeDeck.wipeApp (this.app);
                     }
                     d.close ();
                 });
@@ -92,12 +63,30 @@ namespace Views {
             this.restartButton.clicked.connect(() => {
                 Logic.ComposeDeck.restartApp(this.app);
             });
-
-            this.pinButton.set_active (Logic.Application.getState ().isPinned (this.app.name));
             this.pinButton.toggled.connect (() => {
                 Logic.Application.getState ().togglePin (this.app.name);
                 Logic.Application.getState ().changed ();
             });
+        }
+
+        private void render () {
+            string dotColor = Logic.AppStatus.dotColorForCounts (this.app.serviceCount, this.app.runningCount);
+            this.indicator.set_markup("<span foreground='%s' size='large'>●</span>".printf(dotColor));
+
+            this.nameLabel.set_text(this.app.name);
+
+            string statusText = Logic.AppStatus.labelForCounts (this.app.serviceCount, this.app.runningCount);
+            this.statusLabel.set_text(statusText);
+
+            int totalServices = this.app.serviceCount;
+            this.serviceLabel.set_text("%d service%s".printf(totalServices, totalServices == 1 ? "" : "s"));
+
+            bool busy = Logic.Application.getState().actionInProgress;
+            this.startButton.set_visible(!busy && !this.app.running);
+            this.stopButton.set_visible(!busy && this.app.serviceCount > 0);
+            this.restartButton.set_visible(!busy && this.app.running);
+
+            this.pinButton.set_active (Logic.Application.getState ().isPinned (this.app.name));
         }
     }
 }

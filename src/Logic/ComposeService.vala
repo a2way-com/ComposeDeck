@@ -8,6 +8,13 @@ namespace Logic {
      */
 
     public class ComposeService {
+        public const string OP_UP = "up";
+        public const string OP_DOWN = "down";
+        /*
+         * Synthetic op: not a real compose subcommand. runComposeCommand
+         * maps it to down --remove-orphans --volumes --rmi all.
+         */
+        public const string OP_WIPE = "wipe";
         /*
          * One live output line from a compose run. Invoked on the
          * worker thread that runs the compose binary; callers forward
@@ -1047,10 +1054,10 @@ namespace Logic {
          * log, without the flatpak-spawn wrapper noise.
          */
         private static string displayComposeCommand (string cli, string subcommand, bool forceRecreate, bool build) {
-            if (subcommand == "wipe") {
+            if (subcommand == ComposeService.OP_WIPE) {
                 return "%s compose down --remove-orphans --volumes --rmi all".printf (cli);
             }
-            if (subcommand == "down") {
+            if (subcommand == ComposeService.OP_DOWN) {
                 return "%s compose down --remove-orphans".printf (cli);
             }
             if (build) {
@@ -1090,7 +1097,7 @@ namespace Logic {
             string[] primary;
             string[] fallback;
             string directoryArg = "--directory=" + path;
-            if (subcommand == "wipe") {
+            if (subcommand == ComposeService.OP_WIPE) {
                 primary = {
                     "flatpak-spawn", "--host", directoryArg, cli, "compose",
                     "-f", filePath, "down", "--remove-orphans", "--volumes", "--rmi", "all"
@@ -1099,7 +1106,7 @@ namespace Logic {
                     "flatpak-spawn", "--host", directoryArg, fallbackCli,
                     "-f", filePath, "down", "--remove-orphans", "--volumes", "--rmi", "all"
                 };
-            } else if (subcommand == "down") {
+            } else if (subcommand == ComposeService.OP_DOWN) {
                 primary = {
                     "flatpak-spawn", "--host", directoryArg, cli, "compose",
                     "-f", filePath, "down", "--remove-orphans"
@@ -1269,7 +1276,7 @@ namespace Logic {
 
         public static bool composeUp (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            return ComposeService.runComposeCommand (path, "up", false, false, out detail, onLine);
+            return ComposeService.runComposeCommand (path, ComposeService.OP_UP, false, false, out detail, onLine);
         }
 
         /*
@@ -1279,7 +1286,7 @@ namespace Logic {
          */
         public static bool composeRecreate (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            return ComposeService.runComposeCommand (path, "up", true, false, out detail, onLine);
+            return ComposeService.runComposeCommand (path, ComposeService.OP_UP, true, false, out detail, onLine);
         }
 
         /*
@@ -1288,7 +1295,7 @@ namespace Logic {
          */
         public static bool composeRebuild (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            return ComposeService.runComposeCommand (path, "up", true, true, out detail, onLine);
+            return ComposeService.runComposeCommand (path, ComposeService.OP_UP, true, true, out detail, onLine);
         }
 
         /*
@@ -1297,7 +1304,7 @@ namespace Logic {
          */
         public static bool composeDown (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            return ComposeService.runComposeCommand (path, "down", false, false, out detail, onLine);
+            return ComposeService.runComposeCommand (path, ComposeService.OP_DOWN, false, false, out detail, onLine);
         }
 
         /*
@@ -1308,7 +1315,7 @@ namespace Logic {
          */
         public static bool composeWipe (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            return ComposeService.runComposeCommand (path, "wipe", false, false, out detail, onLine);
+            return ComposeService.runComposeCommand (path, ComposeService.OP_WIPE, false, false, out detail, onLine);
         }
 
         /*
@@ -1317,7 +1324,7 @@ namespace Logic {
          */
         public static bool composeTeardown (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            if (!ComposeService.runComposeCommand (path, "down", false, false, out detail, onLine)) {
+            if (!ComposeService.runComposeCommand (path, ComposeService.OP_DOWN, false, false, out detail, onLine)) {
                 return false;
             }
             if (onLine != null) {

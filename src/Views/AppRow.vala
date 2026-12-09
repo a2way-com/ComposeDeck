@@ -17,12 +17,14 @@ namespace Views {
         public AppRow (ComposeApp app) {
             this.app = app;
 
-            string dotColor = Logic.AppStatus.dotColorForCounts(app.serviceCount, app.runningCount);
+            string actionLabel = Logic.Application.getState().statusFor(app.name);
+            string readiness = Logic.Application.getState().readinessFor(app.name);
+            string dotColor = Logic.AppStatus.dotColorForApp(app, actionLabel, readiness);
             string indicatorText = "●";
             this.indicator.set_markup("<span foreground='%s' size='large'>%s</span>".printf(dotColor, indicatorText));
             this.nameLabel.set_text(this.app.name);
 
-            string subtitle = Logic.AppStatus.labelForCounts(app.serviceCount, app.runningCount);
+            string subtitle = Logic.AppStatus.labelForApp(app, actionLabel, readiness);
             this.nameLabel.set_tooltip_text(subtitle);
         }
 

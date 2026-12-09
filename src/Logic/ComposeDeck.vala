@@ -6,39 +6,13 @@ namespace Logic {
         public const string VERSION = "0.7.0";
         public const string DEVELOPER_NAME = "a2way";
 
-        /*
-         * Strip // line comments and block comments from a JSONC
-         * document so it can be parsed by Json.Parser.
-         */
-        public static string stripJsoncComments (string text) {
-            var result = new GLib.StringBuilder();
-            int i = 0;
-            while (i < text.length) {
-                if (i + 1 < text.length && text[i] == '/' && text[i + 1] == '/') {
-                    while (i < text.length && text[i] != '\n') {
-                        i++;
-                    }
-                } else if (i + 1 < text.length && text[i] == '/' && text[i + 1] == '*') {
-                    i += 2;
-                    while (i + 1 < text.length && !(text[i] == '*' && text[i + 1] == '/')) {
-                        i++;
-                    }
-                    i += 2;
-                } else {
-                    result.append_c(text[i]);
-                    i++;
-                }
-            }
-            return result.str;
-        }
-
         private static State state;
 
         public static void start (State state) {
             ComposeDeck.state = state;
 
-            ComposeService.setPreferredEngine(state.containerEngine);
-            ComposeService.setShortNameFallback(state.shortNameFallback);
+            Engine.setPreferredEngine(state.containerEngine);
+            RegistryPolicy.setShortNameFallback(state.shortNameFallback);
 
             var browser = WebAppBrowser.resolve(state.webAppBrowser);
             if (browser == null) {
@@ -65,7 +39,7 @@ namespace Logic {
         public static void setContainerEngine (string engine) {
             ComposeDeck.state.containerEngine = engine;
             ComposeDeck.state.saveSettings();
-            ComposeService.setPreferredEngine(engine);
+            Engine.setPreferredEngine(engine);
             Discovery.discoverApps();
         }
 
@@ -76,12 +50,12 @@ namespace Logic {
          */
         public static void setShortNameFallback (string registry) {
             string normalized = registry.strip().down();
-            if (normalized != "" && !ComposeService.isRegistryHost(normalized)) {
+            if (normalized != "" && !RegistryPolicy.isRegistryHost(normalized)) {
                 return;
             }
             ComposeDeck.state.shortNameFallback = normalized;
             ComposeDeck.state.saveSettings();
-            ComposeService.setShortNameFallback(normalized);
+            RegistryPolicy.setShortNameFallback(normalized);
         }
 
         /*

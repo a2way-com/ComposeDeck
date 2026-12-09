@@ -85,7 +85,7 @@ namespace Views {
             int generation = this.logsGeneration;
             this.logView.get_buffer().set_text("Loading logs...");
             Logic.ActionRunner.runDetached(() => {
-                string? logs = Logic.ContainerApi.containerLogs(this.containerName, tail);
+                string? logs = Logic.Engine.containerLogs(this.containerName, tail);
                 string text = logs != null && logs != "" ? logs : "No logs available.";
                 GLib.MainContext.default().invoke(() => {
                     if (generation == this.logsGeneration) {

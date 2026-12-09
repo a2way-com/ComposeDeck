@@ -80,12 +80,14 @@ namespace Views {
         }
 
         private void render () {
-            string dotColor = Logic.AppStatus.dotColorForCounts(this.app.serviceCount, this.app.runningCount);
+            string actionLabel = Logic.Application.getState().statusFor(this.app.name);
+            string readiness = Logic.Application.getState().readinessFor(this.app.name);
+            string dotColor = Logic.AppStatus.dotColorForApp(this.app, actionLabel, readiness);
             this.indicator.set_markup("<span foreground='%s' size='large'>●</span>".printf(dotColor));
 
             this.nameLabel.set_text(this.app.name);
 
-            string statusText = Logic.AppStatus.labelForCounts(this.app.serviceCount, this.app.runningCount);
+            string statusText = Logic.AppStatus.labelForApp(this.app, actionLabel, readiness);
             this.statusLabel.set_text(statusText);
 
             int totalServices = this.app.serviceCount;

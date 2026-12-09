@@ -26,6 +26,24 @@ namespace Views {
                 this.stick =
                     adj.get_value() >= adj.get_upper() - adj.get_page_size() - ProgressLogHelper.BOTTOM_THRESHOLD;
             });
+            /*
+             * New lines and resizes change the adjustment's upper after
+             * the value was set. Re-pin while following, otherwise the
+             * last line can stay half-clipped until the next update.
+             */
+            scroll.get_vadjustment().changed.connect(() => {
+                if (!this.stick || this.adjusting) {
+                    return;
+                }
+                var adj = scroll.get_vadjustment();
+                double bottom = double.max(adj.get_upper() - adj.get_page_size(), 0);
+                if (adj.get_value() == bottom) {
+                    return;
+                }
+                this.adjusting = true;
+                adj.set_value(bottom);
+                this.adjusting = false;
+            });
         }
 
         /*

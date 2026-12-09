@@ -21,6 +21,28 @@ namespace Logic {
                     return candidate;
                 }
             }
+            return composeFilePathCaseInsensitive(path, composeNames);
+        }
+
+        /*
+         * Case-insensitive fallback for compose file names
+         * (Compose.yaml, Docker-Compose.yml, ...). Scans the folder
+         * once and matches entries ignoring case.
+         */
+        private static string? composeFilePathCaseInsensitive (string path, string[] composeNames) {
+            try {
+                var handle = GLib.Dir.open(path);
+                string? entry;
+                while ((entry = handle.read_name()) != null) {
+                    string lowered = entry.down();
+                    foreach (var composeName in composeNames) {
+                        if (lowered == composeName) {
+                            return path + "/" + entry;
+                        }
+                    }
+                }
+            } catch (GLib.Error e) {
+            }
             return null;
         }
 

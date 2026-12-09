@@ -8,6 +8,15 @@ namespace Logic {
      */
     public class ActionRunner {
         public const int64 MIN_VISIBLE_MS = 700;
+        private const uint HEARTBEAT_INTERVAL_MS = 5000;
+        private const int64 HEARTBEAT_QUIET_US = 5000000;
+        private const int64 HEARTBEAT_CALM_QUIET_US = 15000000;
+        private const int HEARTBEAT_CALM_AFTER_S = 60;
+
+        private static uint heartbeatSource = 0;
+        private static int64 heartbeatStartedAt = 0;
+        private static int64 heartbeatLastLineAt = 0;
+        private static string lastPushedLine = "";
 
         public delegate bool ContainerAction (string containerName, out string? detail);
 
@@ -30,19 +39,43 @@ namespace Logic {
             Application.getState().actionTitle = title;
             Application.getState().actionApp = appLabel;
             Application.getState().actionLog = "";
+            lastPushedLine = "";
+            Application.getState().actionStatus = statusLabelFor(title);
             Application.getState().actionError = null;
             Application.getState().actionSuccess = null;
+            if (appLabel == "") {
+                Application.getState().clearAllReadiness();
+            } else {
+                Application.getState().clearReadiness(appLabel);
+            }
+            startHeartbeat();
             Application.getState().changed();
+        }
+
+        /*
+         * Marks the app's published ports as being probed, then lets the
+         * engine class run the probe. The result is the readiness state
+         * the views render, so views never probe ports themselves.
+         */
+        public static void startReadiness (string appName, ComposeApp app) {
+            Engine.beginReadiness(appName, app.services);
         }
 
         /*
          * Forwards one worker-thread log line to the GTK main thread,
          * where it is appended to State and surfaced via
          * action_log_changed without rebuilding the service list.
+         * Consecutive exact duplicates are dropped: compose providers
+         * repeat some progress lines, which adds nothing.
          */
         public static void pushLog (string line) {
             string text = line;
             GLib.MainContext.default().invoke(() => {
+                heartbeatLastLineAt = GLib.get_monotonic_time();
+                if (text == lastPushedLine) {
+                    return false;
+                }
+                lastPushedLine = text;
                 Application.getState().appendActionLog(text);
                 return false;
             });
@@ -75,6 +108,7 @@ namespace Logic {
             bool reachable = Discovery.fetchApps(out apps, failedPaths);
 
             GLib.MainContext.default().invoke(() => {
+                stopHeartbeat();
                 Discovery.applyApps((owned) apps, failedPaths, reachable);
                 Application.getState().actionError = error;
                 Application.getState().actionSuccess = success;
@@ -97,6 +131,60 @@ namespace Logic {
                 }
                 return false;
             });
+        }
+
+        /*
+         * First word of an action title, used as the app's status verb
+         * while the action runs ("Starting", "Recreating", …).
+         */
+        private static string statusLabelFor (string title) {
+            if (title.has_prefix("Taking down")) {
+                return "Taking down";
+            }
+            int space = (int) title.index_of(" ");
+            if (space <= 0) {
+                return "";
+            }
+            return title.substring(0, space);
+        }
+
+        /*
+         * While an action runs and compose has printed nothing for a
+         * while, append a line with the elapsed time so the log never
+         * looks frozen.
+         */
+        private static void startHeartbeat () {
+            stopHeartbeat();
+            heartbeatStartedAt = GLib.get_monotonic_time();
+            heartbeatLastLineAt = heartbeatStartedAt;
+            heartbeatSource = GLib.Timeout.add(HEARTBEAT_INTERVAL_MS, heartbeatTick);
+        }
+
+        private static void stopHeartbeat () {
+            if (heartbeatSource == 0) {
+                return;
+            }
+            GLib.Source.remove(heartbeatSource);
+            heartbeatSource = 0;
+        }
+
+        private static bool heartbeatTick () {
+            var state = Application.getState();
+            if (!state.actionInProgress) {
+                heartbeatSource = 0;
+                return false;
+            }
+            int64 now = GLib.get_monotonic_time();
+            int elapsed = (int) ((now - heartbeatStartedAt) / 1000000);
+            int64 quietNeeded = elapsed >= HEARTBEAT_CALM_AFTER_S
+                ? HEARTBEAT_CALM_QUIET_US
+                : HEARTBEAT_QUIET_US;
+            if (now - heartbeatLastLineAt < quietNeeded) {
+                return true;
+            }
+            heartbeatLastLineAt = now;
+            state.appendActionLog("… still working (%d s)".printf(elapsed));
+            return true;
         }
 
         /*
@@ -200,7 +288,7 @@ namespace Logic {
         public delegate bool ComposeRunFunc (string path, out string? detail, ComposeRunner.LogLineFunc? onLine);
 
         public static void runSingleComposeOp (ComposeApp app, string actionTitle, string logLine, string failMessage,
-            string successMessage, ComposeRunFunc run) {
+            string successMessage, ComposeRunFunc run, bool awaitReadiness = false) {
             if (Application.getState().actionInProgress) {
                 return;
             }
@@ -214,6 +302,9 @@ namespace Logic {
                 var logger = makeLogger();
                 string? detail = null;
                 bool ok = run(appPath, out detail, logger);
+                if (ok && awaitReadiness) {
+                    startReadiness(appName, app);
+                }
                 string? error = ok ? null : withDetail(failMessage.printf(appName), detail);
                 string? success = ok ? successMessage.printf(appName) : null;
                 finishAppAction(startedAt, error, success);

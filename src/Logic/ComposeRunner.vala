@@ -5,7 +5,7 @@ namespace Logic {
      * engine: argv building, Podman stdin overrides, fallback and
      * short-name retry handling, output capture, and the per-action
      * up/down/wipe/recreate/rebuild/teardown entry points. Engine
-     * detection and sockets stay in ComposeService.
+     * detection and sockets stay in Engine.
      */
     public class ComposeRunner {
         public const int DETAIL_SNIPPET_MAX = 400;
@@ -59,7 +59,7 @@ namespace Logic {
         private static void applyPodmanScope (string path, ref string[] primary, ref string[] fallback,
             out string? overrideStdin) {
             overrideStdin = null;
-            if (ComposeService.activeEngineType() != ContainerEngine.PODMAN) {
+            if (Engine.activeEngineType() != ContainerEngine.PODMAN) {
                 return;
             }
             overrideStdin = ComposeYaml.composeOverrideStdin(path);
@@ -146,13 +146,13 @@ namespace Logic {
         private static string? prepareRetryEnv (string primaryOutput, string fallbackOutput, LogLineFunc? onLine,
             out string registry) {
             registry = "";
-            if (ComposeService.activeEngineType() != ContainerEngine.PODMAN) {
+            if (Engine.activeEngineType() != ContainerEngine.PODMAN) {
                 return null;
             }
             if (!isShortNameFailure(primaryOutput) && !isShortNameFailure(fallbackOutput)) {
                 return null;
             }
-            registry = ComposeService.shortNameFallbackValue();
+            registry = RegistryPolicy.shortNameFallbackValue();
             string? conf = registry != "" ? ensureFallbackConf(registry) : null;
             if (conf == null) {
                 return null;
@@ -602,7 +602,7 @@ namespace Logic {
                 }
                 return null;
             }
-            if (!ComposeService.ensureService()) {
+            if (!Engine.ensureService()) {
                 if (onLine != null) {
                     onLine("No container engine reachable.");
                 }
@@ -616,7 +616,7 @@ namespace Logic {
          * for an unknown engine, which callers treat as a failure.
          */
         private static bool selectComposeClis (out string cli, out string fallbackCli) {
-            ContainerEngine engine = ComposeService.activeEngineType();
+            ContainerEngine engine = Engine.activeEngineType();
             if (engine == ContainerEngine.PODMAN) {
                 cli = "podman";
                 fallbackCli = "podman-compose";

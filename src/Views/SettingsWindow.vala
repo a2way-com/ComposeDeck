@@ -26,7 +26,7 @@ namespace Views {
 
             this.appsEntry.set_text(this.state.appsDir);
             this.appsEntry.notify["text"].connect(() => {
-                this.state.appsDir = this.appsEntry.text;
+                this.state.updateAppsDir(this.appsEntry.text);
                 this.state.saveSettings();
                 Logic.ComposeDeck.discoverApps();
             });
@@ -198,7 +198,7 @@ namespace Views {
         private void applyCustomFallback () {
             string text = this.fallbackCustomRow.get_text().strip().down();
             this.state.shortNameFallbackCustom = this.fallbackCustomRow.get_text();
-            if (Logic.ComposeService.isRegistryHost(text)) {
+            if (Logic.RegistryPolicy.isRegistryHost(text)) {
                 this.fallbackCustomRow.remove_css_class("error");
                 Logic.ComposeDeck.setShortNameFallback(text);
             } else {

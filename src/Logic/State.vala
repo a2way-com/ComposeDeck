@@ -7,10 +7,19 @@ namespace Logic {
         public string actionTitle = "";
         public string actionApp = "";
         public string actionLog = "";
+        public string actionStatus = "";
         public string? actionError = null;
         public string? actionSuccess = null;
         public bool engineReachable = true;
         public int64 lastUpdated = 0;
+
+        public const string READINESS_CHECKING = "checking";
+        public const string READINESS_READY = "ready";
+        public const string READINESS_PARTIAL = "partial";
+        public const string READINESS_UNREACHABLE = "unreachable";
+
+        private GLib.HashTable<string, string> readinessStates =
+            new GLib.HashTable<string, string>(GLib.str_hash, GLib.str_equal);
         public string appsDir { get; set; }
         public string containerEngine = "auto";
         public string shortNameFallback = "docker.io";
@@ -38,6 +47,48 @@ namespace Logic {
         }
 
         public bool overviewSelected { get { return this.selectedApp == null; } }
+
+        /*
+         * The action verb to show for an app while an action runs, or
+         * "" when no per-app action targets it. Bulk actions carry an
+         * empty actionApp and never override per-app status.
+         */
+        public string statusFor (string appName) {
+            if (!this.actionInProgress || this.actionStatus == "" || this.actionApp == "") {
+                return "";
+            }
+            if (this.actionApp == appName) {
+                return this.actionStatus;
+            }
+            return "";
+        }
+
+        /*
+         * Readiness of an app's published ports: "" when it has never
+         * been probed, else checking, ready or unreachable. The port
+         * probe replaces engine healthchecks as the readiness signal.
+         */
+        public string readinessFor (string appName) {
+            string? state = this.readinessStates.lookup(appName);
+            return state != null ? state : "";
+        }
+
+        public void setReadiness (string appName, string state) {
+            if (state == "") {
+                this.readinessStates.remove(appName);
+            } else {
+                this.readinessStates.insert(appName, state);
+            }
+            this.changed();
+        }
+
+        public void clearReadiness (string appName) {
+            this.readinessStates.remove(appName);
+        }
+
+        public void clearAllReadiness () {
+            this.readinessStates.remove_all();
+        }
 
         private string? consumeAndClear (ref string? field) {
             string? value = field;
@@ -131,7 +182,7 @@ namespace Logic {
          * when the document has no object at the top.
          */
         private Json.Object? parseSettingsObject (string contents) throws GLib.Error {
-            string text = ComposeDeck.stripJsoncComments(contents);
+            string text = stripJsoncComments(contents);
             var parser = new Json.Parser();
             parser.load_from_data(text, -1);
             var root = parser.get_root();
@@ -142,12 +193,38 @@ namespace Logic {
         }
 
         /*
+         * Strip // line comments and block comments from a JSONC
+         * document so it can be parsed by Json.Parser.
+         */
+        private static string stripJsoncComments (string text) {
+            var result = new GLib.StringBuilder();
+            int i = 0;
+            while (i < text.length) {
+                if (i + 1 < text.length && text[i] == '/' && text[i + 1] == '/') {
+                    while (i < text.length && text[i] != '\n') {
+                        i++;
+                    }
+                } else if (i + 1 < text.length && text[i] == '/' && text[i + 1] == '*') {
+                    i += 2;
+                    while (i + 1 < text.length && !(text[i] == '*' && text[i + 1] == '/')) {
+                        i++;
+                    }
+                    i += 2;
+                } else {
+                    result.append_c(text[i]);
+                    i++;
+                }
+            }
+            return result.str;
+        }
+
+        /*
          * Reads the path-like settings: apps folder, preferred
          * browser and custom registry fallback.
          */
         private void readPathSettings (Json.Object obj) {
             if (obj.has_member("appsDir")) {
-                this.appsDir = obj.get_string_member("appsDir");
+                this.appsDir = normalizeAppsDir(obj.get_string_member("appsDir"));
             }
             if (obj.has_member("webAppBrowser")) {
                 this.webAppBrowser = obj.get_string_member("webAppBrowser");
@@ -155,6 +232,41 @@ namespace Logic {
             if (obj.has_member("shortNameFallbackCustom")) {
                 this.shortNameFallbackCustom = obj.get_string_member("shortNameFallbackCustom");
             }
+        }
+
+        /*
+         * Normalizes a user-supplied apps folder: trims whitespace,
+         * expands a leading ~/ to the home directory, drops trailing
+         * slashes. Empty falls back to ~/Apps. Lets typing "~/Apps"
+         * in Settings work instead of silently scanning nothing.
+         */
+        public static string normalizeAppsDir (string raw) {
+            string trimmed = raw.strip();
+            if (trimmed == "") {
+                return GLib.Environment.get_home_dir() + "/Apps";
+            }
+            string expanded = trimmed;
+            if (expanded == "~") {
+                expanded = GLib.Environment.get_home_dir();
+            } else if (expanded.has_prefix("~/")) {
+                expanded = GLib.Environment.get_home_dir() + expanded.substring(1);
+            } else if (expanded == "$HOME") {
+                expanded = GLib.Environment.get_home_dir();
+            } else if (expanded.has_prefix("$HOME/")) {
+                expanded = GLib.Environment.get_home_dir() + expanded.substring(5);
+            }
+            while (expanded.length > 1 && expanded.has_suffix("/")) {
+                expanded = expanded.substring(0, expanded.length - 1);
+            }
+            return expanded;
+        }
+
+        /*
+         * Sets the apps folder from user input, normalizing ~/ and
+         * trailing slashes so the stored path always scans.
+         */
+        public void updateAppsDir (string raw) {
+            this.appsDir = normalizeAppsDir(raw);
         }
 
         /*
@@ -198,7 +310,7 @@ namespace Logic {
             }
             if (obj.has_member("shortNameFallback")) {
                 string fallback = obj.get_string_member("shortNameFallback").strip().down();
-                if (fallback == "" || ComposeService.isRegistryHost(fallback)) {
+                if (fallback == "" || RegistryPolicy.isRegistryHost(fallback)) {
                     this.shortNameFallback = fallback;
                 }
             }
@@ -321,6 +433,7 @@ namespace Logic {
             this.actionTitle = "";
             this.actionApp = "";
             this.actionLog = "";
+            this.actionStatus = "";
         }
 
     }

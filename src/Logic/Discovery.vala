@@ -34,10 +34,9 @@ namespace Logic {
         public static bool fetchApps (out GLib.List<ComposeApp> apps, GLib.HashTable<string, bool> failedPaths) {
             apps = new GLib.List<ComposeApp>();
             string appsDir = Application.getState().appsDir;
-            string? sock;
             GLib.List<AppService> allContainers;
             bool queryOk;
-            bool reachable = probeEngineContainers(out sock, out allContainers, out queryOk);
+            bool reachable = probeEngineContainers(out allContainers, out queryOk);
             scanAppsDirectory(appsDir, allContainers, queryOk, failedPaths, ref apps);
             sortAppsByName(ref apps);
             return reachable;
@@ -49,11 +48,9 @@ namespace Logic {
          * below. Returns reachability; an unreachable engine makes
          * every app look empty.
          */
-        private static bool probeEngineContainers (out string? sock, out GLib.List<AppService> allContainers,
-            out bool queryOk) {
-            bool reachable = ComposeService.ensureService();
-            sock = reachable ? ComposeService.activeSocketPath() : null;
-            allContainers = ContainerApi.listContainers(sock, out queryOk);
+        private static bool probeEngineContainers (out GLib.List<AppService> allContainers, out bool queryOk) {
+            bool reachable = Engine.ensureService();
+            allContainers = Engine.listContainers(out queryOk);
             return reachable;
         }
 
@@ -67,14 +64,18 @@ namespace Logic {
             try {
                 var handle = GLib.Dir.open(appsDir);
                 string? entry;
+                uint seen = 0;
                 while ((entry = handle.read_name()) != null) {
+                    seen++;
                     var app = tryBuildApp(appsDir, entry, allContainers, queryOk, failedPaths);
                     if (app != null) {
                         apps.append(app);
                     }
                 }
+                GLib.debug("ComposeDeck: folder '%s' had %u entries, kept %u apps".printf(appsDir, seen,
+                    apps.length()));
             } catch (GLib.Error e) {
-                // ~/Apps/ may not exist yet
+                GLib.warning("ComposeDeck: cannot scan apps folder '%s': %s".printf(appsDir, e.message));
             }
         }
 
@@ -89,12 +90,17 @@ namespace Logic {
             }
             string path = appsDir + "/" + entry;
             var file = GLib.File.new_for_path(path);
-            if (file.query_file_type(GLib.FileQueryInfoFlags.NOFOLLOW_SYMLINKS) != GLib.FileType.DIRECTORY) {
+            var kind = file.query_file_type(GLib.FileQueryInfoFlags.NONE);
+            if (kind != GLib.FileType.DIRECTORY) {
+                GLib.debug("ComposeDeck: skipped '%s' (not a directory, type %d)".printf(path, (int) kind));
                 return null;
             }
-            if (ComposeYaml.composeFilePath(path) == null) {
+            string? compose = ComposeYaml.composeFilePath(path);
+            if (compose == null) {
+                GLib.debug("ComposeDeck: skipped '%s' (no compose.yaml/yml found)".printf(path));
                 return null;
             }
+            GLib.debug("ComposeDeck: kept '%s' via %s".printf(path, compose));
             return buildApp(entry, path, allContainers, queryOk, failedPaths);
         }
 

@@ -54,13 +54,6 @@ namespace Views {
             if (this.service.orphan) {
                 subtitle = "Orphan container · " + subtitle;
             }
-            if (this.service.healthStatus != "") {
-                string hColor = this.service.healthStatus == "healthy" ? Logic.AppStatus.RUNNING
-                    : this.service.healthStatus == "unhealthy" ? Logic.AppStatus.STOPPED
-                    : Logic.AppStatus.PARTIAL;
-                subtitle = "%s · <span foreground='%s'>%s</span>".printf(subtitle, hColor, this.service.healthStatus);
-                this.headerRow.set_use_markup(true);
-            }
             this.headerRow.set_subtitle(subtitle);
         }
 
@@ -69,9 +62,8 @@ namespace Views {
          */
         private void addStatusDot () {
             var dotLabel = new Gtk.Label(null);
-            string dotColor = this.service.running
-                ? Logic.AppStatus.RUNNING
-                : (this.service.statusText == "Not created" ? Logic.AppStatus.NEVER : Logic.AppStatus.STOPPED);
+            string readiness = Logic.Application.getState().readinessFor(this.app.name);
+            string dotColor = Logic.AppStatus.dotColorForService(this.service, readiness);
             dotLabel.set_markup("<span foreground='%s'>●</span>".printf(dotColor));
             dotLabel.set_valign(Gtk.Align.CENTER);
             this.headerRow.add_prefix(dotLabel);

@@ -266,8 +266,8 @@ namespace Views {
 
             if (this.state.apps.length() == 0) {
                 this.emptyTitle.set_text("No apps found");
-                this.emptyHint.set_text("Add compose projects to your apps folder,\nor change it in Settings " +
-                    "(hamburger menu).");
+                this.emptyHint.set_text("No compose projects found in:\n%s\nEach app must be a direct subfolder with a compose file.\nChange the folder in Settings (hamburger menu).".printf(
+                    this.state.appsDir));
                 this.contentStack.set_visible_child(this.emptyState);
                 return;
             }

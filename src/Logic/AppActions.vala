@@ -40,6 +40,9 @@ namespace Logic {
 
                 string? success = changed ? "%s %s".printf(verbPast, appName) : null;
                 string? failureDetail = composeDetail != null ? composeDetail : apiDetail;
+                if (changed && failed.length() == 0) {
+                    ActionRunner.startReadiness(appName, app);
+                }
                 ActionRunner.finishAppAction(startedAt,
                     ActionRunner.withDetail(ActionRunner.formatFailures(verbBase, failed), failureDetail), success);
                 return 0;
@@ -49,7 +52,7 @@ namespace Logic {
         public static void startApp (ComposeApp app) {
             runSingleWithComposeFallback(app, "Starting %s…".printf(app.name),
                 "Starting %s via compose…".printf(app.name), false, true, "Starting", "Started", "start",
-                ContainerApi.startContainer);
+                Engine.startContainer);
         }
 
         /*
@@ -69,7 +72,7 @@ namespace Logic {
                 var failed = new GLib.List<string>();
                 string? apiDetail = null;
                 bool changed = false;
-                ActionRunner.runOnServices(app, true, false, "Stopping", "Stopped", "stop", ContainerApi.stopContainer,
+                ActionRunner.runOnServices(app, true, false, "Stopping", "Stopped", "stop", Engine.stopContainer,
                     failed, ref apiDetail, ref changed);
                 string? success = changed ? "Stopped %s".printf(appName) : null;
                 ActionRunner.finishAppAction(startedAt,
@@ -112,7 +115,7 @@ namespace Logic {
         public static void restartApp (ComposeApp app) {
             runSingleWithComposeFallback(app, "Restarting %s…".printf(app.name),
                 "Recreating missing containers via compose…", false, false, "Restarting", "Restarted", "restart",
-                ContainerApi.restartContainer);
+                Engine.restartContainer);
         }
 
         /*
@@ -127,7 +130,7 @@ namespace Logic {
                 "Recreating %s via compose…",
                 "Failed to recreate %s",
                 "Recreated %s",
-                ComposeRunner.composeRecreate);
+                ComposeRunner.composeRecreate, true);
         }
 
         /*
@@ -141,7 +144,7 @@ namespace Logic {
                 "Rebuilding %s via compose (this can take a while)…",
                 "Failed to rebuild %s",
                 "Rebuilt and recreated %s",
-                ComposeRunner.composeRebuild);
+                ComposeRunner.composeRebuild, true);
         }
 
         /*
@@ -155,7 +158,7 @@ namespace Logic {
                 "Tearing down %s…",
                 "Failed to restart %s from scratch",
                 "Restarted %s from scratch",
-                ComposeRunner.composeTeardown);
+                ComposeRunner.composeTeardown, true);
         }
 
         /*
@@ -351,13 +354,8 @@ namespace Logic {
          */
         private static GLib.List<AppService>? queryAppContainers (string appName, out string? queryError) {
             queryError = null;
-            string? sock = ComposeService.activeSocketPath();
-            if (sock == null && !ComposeService.ensureService()) {
-                queryError = "Could not query containers for %s".printf(appName);
-                return null;
-            }
             bool queryOk = false;
-            var all = ContainerApi.listContainers(ComposeService.activeSocketPath(), out queryOk);
+            var all = Engine.listContainers(out queryOk);
             if (!queryOk) {
                 queryError = "Could not query containers for %s".printf(appName);
                 return null;
@@ -373,7 +371,7 @@ namespace Logic {
             ref int removed) {
             ActionRunner.pushLog("Removing orphan %s…".printf(svc.name));
             string? detail = null;
-            if (ContainerApi.removeContainer(svc.containerName, out detail)) {
+            if (Engine.removeContainer(svc.containerName, out detail)) {
                 removed++;
                 ActionRunner.pushLog("Removed orphan %s.".printf(svc.name));
             } else {
@@ -536,7 +534,7 @@ namespace Logic {
                 }
                 ActionRunner.pushLog("Removing stale %s…".printf(svc.name));
                 string? detail = null;
-                if (ContainerApi.removeContainer(svc.containerName, out detail)) {
+                if (Engine.removeContainer(svc.containerName, out detail)) {
                     cleaned = true;
                 } else {
                     stale.append(svc.name);

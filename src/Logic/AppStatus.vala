@@ -37,6 +37,58 @@ namespace Logic {
             return "All stopped";
         }
 
+        /*
+         * App-level status: the running action verb wins, then the
+         * published-port probe, then the plain container counts.
+         * Engine healthchecks are deliberately not consulted; they are
+         * unreliable on hosts where the scheduler cannot enter the
+         * container.
+         */
+        public static string labelForApp (ComposeApp app, string actionLabel, string readiness) {
+            if (actionLabel != "") {
+                return actionLabel;
+            }
+            if (app.running) {
+                if (readiness == State.READINESS_CHECKING) {
+                    return "Starting";
+                }
+                if (readiness == State.READINESS_UNREACHABLE) {
+                    return "Not reachable";
+                }
+                if (readiness == State.READINESS_PARTIAL) {
+                    return "Partly reachable";
+                }
+            }
+            return labelForCounts(app.serviceCount, app.runningCount);
+        }
+
+        public static string dotColorForApp (ComposeApp app, string actionLabel, string readiness) {
+            if (actionLabel != "") {
+                return PARTIAL;
+            }
+            if (app.running && (readiness == State.READINESS_CHECKING
+                || readiness == State.READINESS_UNREACHABLE
+                || readiness == State.READINESS_PARTIAL)) {
+                return PARTIAL;
+            }
+            return dotColorForCounts(app.serviceCount, app.runningCount);
+        }
+
+        /*
+         * Per-service dot: running is green unless the app's published
+         * ports are still being probed or did not answer.
+         */
+        public static string dotColorForService (AppService service, string readiness) {
+            if (!service.running) {
+                return service.statusText == "Not created" ? NEVER : STOPPED;
+            }
+            if (readiness == State.READINESS_CHECKING || readiness == State.READINESS_UNREACHABLE
+                || readiness == State.READINESS_PARTIAL) {
+                return PARTIAL;
+            }
+            return RUNNING;
+        }
+
         public static int rankForCounts (int serviceCount, int runningCount) {
             if (serviceCount == 0) {
                 return 2;

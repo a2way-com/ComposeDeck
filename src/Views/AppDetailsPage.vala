@@ -42,6 +42,15 @@ namespace Views {
         private GLib.List<Adw.PreferencesGroup> serviceGroups = new GLib.List<Adw.PreferencesGroup>();
         private GLib.List<Adw.PreferencesRow> shortcutRows = new GLib.List<Adw.PreferencesRow>();
         private Views.ProgressLogHelper progressLog = new Views.ProgressLogHelper();
+        private const int APP_LOG_MAX_CHARS = 20000;
+        private const uint READINESS_WAIT_INTERVAL_MS = 5000;
+        private GLib.List<Logic.LogTail> logTails = new GLib.List<Logic.LogTail>();
+        private string followedApp = "";
+        private string appLog = "";
+        private uint readinessWaitSource = 0;
+        private uint readinessWaitGeneration = 0;
+        private int64 readinessWaitStart = 0;
+        private string readinessWaitApp = "";
 
         public AppDetailsPage () {
             this.state = Logic.Application.getState();
@@ -69,6 +78,10 @@ namespace Views {
         private void render () {
             var selected = this.state.selectedApp;
             if (selected == null) {
+                this.stopLogFollower();
+                this.stopReadinessWait();
+                this.followedApp = "";
+                this.appLog = "";
                 this.set_visible(false);
                 return;
             }
@@ -85,6 +98,8 @@ namespace Views {
 
             this.renderStatus(selected);
             this.updateActionButtons(selected);
+            this.syncAppLog(selected);
+            this.syncReadinessWait(selected);
             this.renderProgress(selected);
             this.renderShortcuts(selected);
             this.engineBanner.set_visible(!this.state.engineReachable);
@@ -92,10 +107,10 @@ namespace Views {
         }
 
         private void renderStatus (Logic.ComposeApp selected) {
-            int runningCount = selected.runningCount;
-            int serviceCount = selected.serviceCount;
-            string statusText = Logic.AppStatus.labelForCounts(serviceCount, runningCount);
-            string dotColor = Logic.AppStatus.dotColorForCounts(serviceCount, runningCount);
+            string actionLabel = this.state.statusFor(selected.name);
+            string readiness = this.state.readinessFor(selected.name);
+            string statusText = Logic.AppStatus.labelForApp(selected, actionLabel, readiness);
+            string dotColor = Logic.AppStatus.dotColorForApp(selected, actionLabel, readiness);
             string markup = "<span foreground='%s' size='large'>●</span> %s".printf(dotColor, statusText);
             this.statusRow.set_subtitle(markup);
 
@@ -146,63 +161,308 @@ namespace Views {
         }
 
         private void renderProgress (Logic.ComposeApp app) {
-            bool hasLog = this.state.actionLog != "" || this.state.actionInProgress;
-            bool show = hasLog && this.progressApplies(app);
-            this.progressGroup.set_visible(show);
-            this.progressScroll.set_visible(show);
-            this.progressActions.set_visible(show);
-            if (!show) {
-                return;
-            }
             this.renderProgressLog();
         }
 
         /*
-         * Live log text update without rebuilding the service list.
-         * Fires on action_log_changed so streaming compose output
-         * stays cheap while a pull runs.
+         * Renders the permanent log panel: action output while an action
+         * applies, then the followed app logs under a separator.
          */
         private void renderProgressLog () {
             var selected = this.state.selectedApp;
             if (selected == null) {
                 return;
             }
-            if (!this.progressApplies(selected)) {
-                return;
-            }
-            if (this.state.actionLog == "" && !this.state.actionInProgress) {
-                return;
-            }
 
-            string title = this.state.actionTitle != ""
+            bool actionHere = this.progressApplies(selected);
+            bool inProgress = this.state.actionInProgress && actionHere;
+            string actionText = actionHere ? this.state.actionLog : "";
+            string body = this.mergedLog(actionText);
+            bool hasBody = body != "";
+            bool live = inProgress || this.logTails.length() > 0;
+
+            this.progressGroup.set_visible(true);
+            this.progressGroup.set_title(inProgress ? "Progress" : "Logs");
+            this.progressScroll.set_visible(true);
+            this.progressActions.set_visible(hasBody);
+            this.progressCopyButton.set_visible(hasBody);
+            this.progressDismissButton.set_visible(hasBody && !inProgress);
+
+            string title = inProgress && this.state.actionTitle != ""
                 ? this.state.actionTitle
-                : "Working…";
+                : "App log";
             this.progressTitleRow.set_title(title);
-            string summary = this.state.actionInProgress ? "Running…" : "Finished.";
-            if (this.state.actionLog != "") {
-                int lines = this.state.actionLog.split("\n").length;
-                summary = "%d line%s — %s".printf(
-                    lines, lines == 1 ? "" : "s",
-                    this.state.actionInProgress ? "live" : "finished");
-            }
-            this.progressTitleRow.set_subtitle(summary);
+            this.progressTitleRow.set_subtitle(this.logSummary(body, live, inProgress));
 
-            string newText = this.state.actionLog != "" ? this.state.actionLog : Views.ProgressLogHelper.PLACEHOLDER;
-            this.progressLog.update(this.progressScroll, this.progressView, newText);
-            this.progressDismissButton.set_visible(!this.state.actionInProgress);
+            string text = hasBody ? body
+                : (inProgress ? Views.ProgressLogHelper.PLACEHOLDER
+                    : (live ? "Waiting for output…" : "No logs yet."));
+            this.progressLog.update(this.progressScroll, this.progressView, text);
+        }
+
+        /*
+         * Line count and live/finished caption for the panel.
+         */
+        private string logSummary (string body, bool live, bool inProgress) {
+            if (body == "") {
+                if (inProgress) {
+                    return "Starting…";
+                }
+                return live ? "Waiting for output…" : "No logs yet";
+            }
+            int lines = body.split("\n").length;
+            return "%d line%s — %s".printf(lines, lines == 1 ? "" : "s", live ? "live" : "finished");
+        }
+
+        /*
+         * Action output, then the followed app log under a separator.
+         */
+        private string mergedLog (string actionText) {
+            if (actionText != "" && this.appLog != "") {
+                return actionText + "\n\n— app logs —\n" + this.appLog;
+            }
+            if (actionText != "") {
+                return actionText;
+            }
+            return this.appLog;
+        }
+
+        /*
+         * Keeps the follower in step with the selection and the action:
+         * follow while the app runs untouched, stop while an action for
+         * it runs, and tail once when a stopped app is selected.
+         */
+        private void syncAppLog (Logic.ComposeApp app) {
+            bool actionTouches = this.state.actionInProgress && this.progressApplies(app);
+            if (actionTouches) {
+                this.stopLogFollower();
+                if (this.state.actionStatus != "Stopping") {
+                    this.appLog = "";
+                }
+                return;
+            }
+
+            bool wantFollow = app.running && app.hasContainers;
+            if (this.followedApp != app.name) {
+                this.stopLogFollower();
+                this.followedApp = app.name;
+                this.appLog = "";
+                if (wantFollow) {
+                    this.startLogFollower(app);
+                } else if (app.hasContainers) {
+                    this.loadLogTail(app);
+                }
+                return;
+            }
+            if (this.logTails.length() == 0 && wantFollow) {
+                this.startLogFollower(app);
+            } else if (this.logTails.length() > 0 && !wantFollow) {
+                this.stopLogFollower();
+            }
+        }
+
+        /*
+         * Ticks a waiting line into the app log while the selected app is
+         * up but its published ports are still being probed, so the
+         * post-compose wait is visible without a running action.
+         */
+        private void syncReadinessWait (Logic.ComposeApp app) {
+            bool actionTouches = this.state.actionInProgress && this.progressApplies(app);
+            bool waiting = app.running && !actionTouches
+                && this.state.readinessFor(app.name) == Logic.State.READINESS_CHECKING;
+            if (!waiting) {
+                bool wasWaiting = this.readinessWaitSource != 0
+                    && this.readinessWaitApp == app.name
+                    && app.running
+                    && !actionTouches;
+                if (wasWaiting) {
+                    this.finishReadinessWait(app);
+                }
+                this.stopReadinessWait();
+                return;
+            }
+            if (this.readinessWaitApp == app.name && this.readinessWaitSource != 0) {
+                return;
+            }
+            this.stopReadinessWait();
+            this.readinessWaitApp = app.name;
+            this.readinessWaitStart = GLib.get_monotonic_time();
+            uint generation = ++this.readinessWaitGeneration;
+            this.readinessWaitSource = GLib.Timeout.add(READINESS_WAIT_INTERVAL_MS, () => {
+                return this.onReadinessWaitTick(generation);
+            });
+        }
+
+        /*
+         * Closes a finished readiness wait with its outcome, so the log
+         * does not end on the last "waiting" tick.
+         */
+        private void finishReadinessWait (Logic.ComposeApp app) {
+            int elapsed = (int) ((GLib.get_monotonic_time() - this.readinessWaitStart) / 1000000);
+            string readiness = this.state.readinessFor(app.name);
+            string line;
+            if (readiness == Logic.State.READINESS_READY) {
+                line = "… %s became reachable (%d s)".printf(app.name, elapsed);
+            } else if (readiness == Logic.State.READINESS_PARTIAL) {
+                string detail = Logic.Engine.readinessDetailFor(app.name);
+                line = "… %s partly reachable (%d s)%s".printf(app.name, elapsed,
+                    detail != "" ? " — " + detail : "");
+            } else if (readiness == Logic.State.READINESS_UNREACHABLE) {
+                line = "… %s did not become reachable (%d s)".printf(app.name, elapsed);
+            } else {
+                return;
+            }
+            this.appendToAppLog(line);
+            this.renderProgressLog();
+        }
+
+        private void stopReadinessWait () {
+            this.readinessWaitGeneration++;
+            if (this.readinessWaitSource != 0) {
+                GLib.Source.remove(this.readinessWaitSource);
+                this.readinessWaitSource = 0;
+            }
+            this.readinessWaitApp = "";
+        }
+
+        private bool onReadinessWaitTick (uint generation) {
+            if (generation != this.readinessWaitGeneration) {
+                return false;
+            }
+            var selected = this.state.selectedApp;
+            if (selected == null || selected.name != this.readinessWaitApp || !selected.running) {
+                this.readinessWaitSource = 0;
+                return false;
+            }
+            int elapsed = (int) ((GLib.get_monotonic_time() - this.readinessWaitStart) / 1000000);
+            string detail = Logic.Engine.readinessDetailFor(selected.name);
+            string suffix = detail != "" ? " — " + detail : "";
+            this.appendToAppLog("… waiting for %s to become reachable (%d s)%s".printf(
+                selected.name, elapsed, suffix));
+            this.renderProgressLog();
+            return true;
+        }
+
+        private void startLogFollower (Logic.ComposeApp app) {
+            string appName = app.name;
+            foreach (var service in app.services) {
+                if (!service.running || service.containerName == "") {
+                    continue;
+                }
+                string serviceName = service.name;
+                string containerName = service.containerName;
+                var tail = new Logic.LogTail(containerName, 200, (line) => {
+                    this.appendAppLog(appName, "%s | %s".printf(serviceName, line));
+                });
+                tail.start();
+                this.logTails.append(tail);
+            }
+        }
+
+        private void stopLogFollower () {
+            foreach (var tail in this.logTails) {
+                tail.stop();
+            }
+            this.logTails = new GLib.List<Logic.LogTail>();
+        }
+
+        /*
+         * One-shot tail for a stopped app with containers, so the panel
+         * has content without following. Each service's last lines are
+         * prefixed with its name, like the live stream.
+         */
+        private void loadLogTail (Logic.ComposeApp app) {
+            string appName = app.name;
+            var jobs = new GLib.List<string>();
+            foreach (var service in app.services) {
+                if (service.containerName != "") {
+                    jobs.append("%s\t%s".printf(service.name, service.containerName));
+                }
+            }
+            new GLib.Thread<bool>(null, () => {
+                var text = new GLib.StringBuilder();
+                foreach (var job in jobs) {
+                    var parts = job.split("\t", 2);
+                    string? logs = Logic.Engine.containerLogs(parts[1], 200);
+                    if (logs == null || logs == "") {
+                        continue;
+                    }
+                    foreach (var line in logs.split("\n")) {
+                        if (line.strip() == "") {
+                            continue;
+                        }
+                        text.append("%s | %s\n".printf(parts[0], line.strip()));
+                    }
+                }
+                string result = text.str.strip();
+                GLib.MainContext.default().invoke(() => {
+                    var selected = this.state.selectedApp;
+                    bool actionHere = selected != null
+                        && this.state.actionInProgress
+                        && this.progressApplies(selected);
+                    if (selected != null && selected.name == appName && !actionHere) {
+                        this.appLog = result;
+                        this.renderProgressLog();
+                    }
+                    return false;
+                });
+                return false;
+            });
+        }
+
+        /*
+         * Worker-thread line into the panel, scoped to the selected app.
+         */
+        private void appendAppLog (string appName, string line) {
+            GLib.MainContext.default().invoke(() => {
+                var selected = this.state.selectedApp;
+                if (selected == null || selected.name != appName) {
+                    return false;
+                }
+                if (this.state.actionInProgress && this.progressApplies(selected)) {
+                    return false;
+                }
+                this.appendToAppLog(line);
+                this.renderProgressLog();
+                return false;
+            });
+        }
+
+        private void appendToAppLog (string line) {
+            if (this.appLog == "") {
+                this.appLog = line;
+            } else {
+                this.appLog += "\n" + line;
+            }
+            if (this.appLog.length <= APP_LOG_MAX_CHARS) {
+                return;
+            }
+            int cut = this.appLog.length - APP_LOG_MAX_CHARS;
+            int newline = this.appLog.index_of("\n", cut);
+            this.appLog = newline >= 0 ? this.appLog.substring(newline + 1) : this.appLog.substring(cut);
         }
 
         private void onProgressCopyClicked () {
+            var selected = this.state.selectedApp;
+            if (selected == null) {
+                return;
+            }
+            bool actionHere = this.progressApplies(selected);
+            string text = this.mergedLog(actionHere ? this.state.actionLog : "");
             var display = Gdk.Display.get_default();
             var clipboard = display.get_clipboard();
-            clipboard.set_text(this.state.actionLog);
+            clipboard.set_text(text);
         }
 
         private void onProgressDismissClicked () {
             if (this.state.actionInProgress) {
                 return;
             }
-            this.state.clearActionLog();
+            var selected = this.state.selectedApp;
+            if (selected != null && this.progressApplies(selected)) {
+                this.state.clearActionLog();
+            }
+            this.appLog = "";
             this.state.changed();
         }
 

@@ -101,7 +101,7 @@ namespace Views {
 
         private Views.EnvVariableRow appendRow (Logic.EnvLine line) {
             var row = new Views.EnvVariableRow(line, this.document.commentFor(line));
-            row.remove_requested.connect(() => this.onRemoveRequested(row));
+            row.removeRequested.connect(() => this.onRemoveRequested(row));
             this.variableList.append(row);
             this.rows.append(row);
             return row;

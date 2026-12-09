@@ -15,7 +15,7 @@ namespace Views {
         [GtkChild] private unowned Gtk.Label commentLabel;
 
         public Logic.EnvLine line { get; private set; }
-        public signal void remove_requested ();
+        public signal void removeRequested ();
 
         public EnvVariableRow (Logic.EnvLine line, string comment = "") {
             this.line = line;
@@ -30,7 +30,7 @@ namespace Views {
                 this.revealButton.set_tooltip_text(shown ? "Hide value" : "Show value");
             });
             this.keyEntry.changed.connect(this.updateSecretState);
-            this.removeButton.clicked.connect(() => this.remove_requested());
+            this.removeButton.clicked.connect(() => this.removeRequested());
 
             this.updateSecretState();
         }

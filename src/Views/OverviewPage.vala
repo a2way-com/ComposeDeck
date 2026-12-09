@@ -43,7 +43,7 @@ namespace Views {
         public OverviewPage () {
             this.state = Logic.Application.getState();
             this.state.changed.connect(this.render);
-            this.state.action_log_changed.connect(this.renderProgressLog);
+            this.state.actionLogChanged.connect(this.renderProgressLog);
             this.progressLog.bindScroll(this.progressScroll);
             this.startAllButton.clicked.connect(this.onStartAllClicked);
             this.stopAllButton.clicked.connect(this.onStopAllClicked);

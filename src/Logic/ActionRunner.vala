@@ -64,7 +64,7 @@ namespace Logic {
         /*
          * Forwards one worker-thread log line to the GTK main thread,
          * where it is appended to State and surfaced via
-         * action_log_changed without rebuilding the service list.
+         * actionLogChanged without rebuilding the service list.
          * Consecutive exact duplicates are dropped: compose providers
          * repeat some progress lines, which adds nothing.
          */

@@ -52,7 +52,7 @@ namespace Views {
             this.state = Logic.Application.getState();
             this.readinessWait = new Views.ReadinessWait(this.state);
             this.state.changed.connect(this.render);
-            this.state.action_log_changed.connect(this.renderProgressLog);
+            this.state.actionLogChanged.connect(this.renderProgressLog);
             this.progressLog.bindScroll(this.progressScroll);
             this.openButton.clicked.connect(this.onOpenDirClicked);
             this.pathCopyButton.clicked.connect(this.onPathCopyClicked);
@@ -434,11 +434,11 @@ namespace Views {
 
         private void appendShortcutRow (Logic.ComposeApp app, Logic.AppShortcut shortcut) {
             var row = new Views.ShortcutRow(shortcut);
-            row.change_requested.connect(() => {
+            row.changeRequested.connect(() => {
                 var dialog = new Views.ShortcutEditor(app.name, shortcut.port, this.getToplevelWindow());
                 dialog.present(this);
             });
-            row.open_requested.connect(() => this.launchShortcut(shortcut));
+            row.openRequested.connect(() => this.launchShortcut(shortcut));
             this.shortcutsGroup.add(row);
             this.shortcutRows.append(row);
         }

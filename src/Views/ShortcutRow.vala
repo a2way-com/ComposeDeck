@@ -10,8 +10,8 @@ namespace Views {
         [GtkChild] private unowned Gtk.Button changeButton;
         [GtkChild] private unowned Gtk.Button openButton;
 
-        public signal void change_requested ();
-        public signal void open_requested ();
+        public signal void changeRequested ();
+        public signal void openRequested ();
 
         public ShortcutRow (Logic.AppShortcut shortcut) {
             this.set_title(shortcut.name);
@@ -25,9 +25,9 @@ namespace Views {
             this.add_prefix(icon);
 
             this.openButton.set_tooltip_text(shortcut.ownBrowser ? "Open in own browser" : "Open in browser");
-            this.changeButton.clicked.connect(() => this.change_requested());
-            this.openButton.clicked.connect(() => this.open_requested());
-            this.activated.connect(() => this.open_requested());
+            this.changeButton.clicked.connect(() => this.changeRequested());
+            this.openButton.clicked.connect(() => this.openRequested());
+            this.activated.connect(() => this.openRequested());
         }
 
         private Gtk.Image buildIcon (string iconValue) {

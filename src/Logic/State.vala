@@ -138,7 +138,7 @@ namespace Logic {
 
         public signal void changed ();
 
-        public signal void action_log_changed ();
+        public signal void actionLogChanged ();
 
         /*
          * Appends one line to the live action log. Must run on the GTK
@@ -163,7 +163,7 @@ namespace Logic {
                     this.actionLog = this.actionLog.substring(cut);
                 }
             }
-            this.action_log_changed();
+            this.actionLogChanged();
         }
 
         public void clearActionLog () {

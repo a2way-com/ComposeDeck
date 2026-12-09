@@ -1,0 +1,151 @@
+namespace Logic {
+    /*
+     * PortAllocator — free host-port assignment for PORT_ variables.
+     * Extracted from ComposeDeck so orchestration stays in ComposeDeck
+     * and port math stays here. Helpers are pure except for reading
+     * other apps' state passed in by the caller.
+     */
+    public class PortAllocator {
+        public const string PORT_PREFIX = "PORT_";
+        public const int PORT_MAX = 65535;
+        public const int PORT_SCAN_RANGE = 1000;
+
+        /*
+         * A stripped decimal port number, or 0 when the value is not
+         * a usable TCP port.
+         */
+        public static int parsePort (string value) {
+            string text = value.strip ();
+            if (text == "" || text.length > 5) return 0;
+            for (int i = 0; i < text.length; i++) {
+                if (text[i] < '0' || text[i] > '9') return 0;
+            }
+            int port = int.parse (text);
+            return (port > 0 && port <= PORT_MAX) ? port : 0;
+        }
+
+        /*
+         * The first free host port at or above the desired one. The
+         * convention of defaulting host ports to their container port
+         * makes this try the container port first on a fresh install.
+         */
+        public static string findFreePort (int desired, HashTable<string, bool> taken) {
+            for (int port = desired; port <= PORT_MAX && port < desired + PORT_SCAN_RANGE; port++) {
+                string text = port.to_string ();
+                if (taken.contains (text)) continue;
+                if (ComposeService.tcpPortOpen ((uint) port)) continue;
+                return text;
+            }
+            return "";
+        }
+
+        /*
+         * Whether this app declares any host-port variables in its
+         * .env file. Drives the Allocate ports button.
+         */
+        public static bool appHasPortVars (ComposeApp app) {
+            string? error;
+            var document = Logic.EnvDocument.load (Logic.EnvDocument.envPath (app.path), out error);
+            foreach (var line in document.entries ()) {
+                if (line.key.has_prefix (PortAllocator.PORT_PREFIX)) return true;
+            }
+            return false;
+        }
+
+        /*
+         * Ports claimed elsewhere: other apps' .env values and the
+         * ports their containers still claim. Stopped containers
+         * count too: they can be restarted later.
+         */
+        public static HashTable<string, bool> collectTakenPorts (GLib.List<ComposeApp> apps, string appPath) {
+            var taken = new HashTable<string, bool> (str_hash, str_equal);
+            foreach (var other in apps) {
+                if (other.path == appPath) continue;
+                string? loadError;
+                var otherEnv = Logic.EnvDocument.load (Logic.EnvDocument.envPath (other.path), out loadError);
+                foreach (var line in otherEnv.entries ()) {
+                    if (line.key.has_prefix (PortAllocator.PORT_PREFIX) && PortAllocator.parsePort (line.value) > 0) {
+                        taken.insert (line.value.strip (), true);
+                    }
+                }
+                foreach (var svc in other.services) {
+                    foreach (var published in svc.ports) {
+                        if (published.publicPort > 0) {
+                            taken.insert (published.publicPort.to_string (), true);
+                        }
+                    }
+                }
+            }
+            return taken;
+        }
+
+        /*
+         * This app's own live ports are exempt: recreating the app
+         * replaces these containers, so they are not conflicts. Stopped
+         * containers hold nothing and must not block a move.
+         */
+        public static HashTable<string, bool> ownLivePorts (ComposeApp app) {
+            var ownLive = new HashTable<string, bool> (str_hash, str_equal);
+            foreach (var svc in app.services) {
+                if (!svc.running) continue;
+                foreach (var published in svc.ports) {
+                    if (published.publicPort > 0) {
+                        ownLive.insert (published.publicPort.to_string (), true);
+                    }
+                }
+            }
+            return ownLive;
+        }
+
+        /*
+         * PORT_ keys in first-seen order. ComposeDeck does not read
+         * any example file; desired values come from the app's own
+         * .env file.
+         */
+        public static GLib.List<string> portKeys (Logic.EnvDocument document) {
+            var keys = new GLib.List<string> ();
+            var seen = new HashTable<string, bool> (str_hash, str_equal);
+            foreach (var line in document.entries ()) {
+                if (line.key.has_prefix (PortAllocator.PORT_PREFIX) && !seen.contains (line.key)) {
+                    seen.insert (line.key, true);
+                    keys.append (line.key);
+                }
+            }
+            return keys;
+        }
+
+        /*
+         * Assigns free host ports in place. Returns the assignments
+         * as KEY=value strings and whether anything changed; error
+         * names the first key with no free port.
+         */
+        public static bool assignPorts (Logic.EnvDocument document, GLib.List<string> keys, HashTable<string, bool> taken, HashTable<string, bool> ownLive, out GLib.List<string> assigned, out string? error) {
+            assigned = new GLib.List<string> ();
+            error = null;
+            bool changed = false;
+            foreach (var key in keys) {
+                var existing = document.entryFor (key);
+                if (existing == null) continue;
+                if (PortAllocator.parsePort (existing.value) <= 0) continue;
+                string desired = existing.value.strip ();
+                string final = desired;
+                if (!ownLive.contains (desired) &&
+                    (taken.contains (desired) || ComposeService.tcpPortOpen ((uint) int.parse (desired)))) {
+                    final = PortAllocator.findFreePort (int.parse (desired), taken);
+                    if (final == "") {
+                        error = "No free port found for %s.".printf (key);
+                        return changed;
+                    }
+                }
+                taken.insert (final, true);
+                if (existing.value.strip () != final) {
+                    existing.value = final;
+                    existing.dirty = true;
+                    changed = true;
+                    assigned.append ("%s=%s".printf (key, final));
+                }
+            }
+            return changed;
+        }
+    }
+}

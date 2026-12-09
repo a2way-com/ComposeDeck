@@ -88,6 +88,15 @@ namespace Views {
                 projectRow.set_subtitle (selected.projectName);
             }
 
+            this.renderStatus (selected);
+            this.updateActionButtons (selected);
+            this.renderProgress (selected);
+            this.renderShortcuts (selected);
+            this.engineBanner.set_visible(!this.state.engineReachable);
+            this.renderServices (selected);
+        }
+
+        private void renderStatus (Logic.ComposeApp selected) {
             int runningCount = selected.runningCount;
             int serviceCount = selected.serviceCount;
             string statusText = Logic.AppStatus.labelForCounts (serviceCount, runningCount);
@@ -96,7 +105,9 @@ namespace Views {
             statusRow.set_subtitle(markup);
 
             this.refreshedLabel.set_text (Logic.AppStatus.freshnessLabel (this.state.lastUpdated));
+        }
 
+        private void updateActionButtons (Logic.ComposeApp selected) {
             // The Stop split stays visible whenever services are declared,
             // not just while containers exist: volumes and images are
             // invisible to discovery, so after a Down the app looks empty
@@ -108,18 +119,12 @@ namespace Views {
             this.stopButton.set_visible(!busy && selected.serviceCount > 0);
             this.restartButton.set_visible(!busy && selected.running);
             this.orphanButton.set_visible(!busy && selected.orphanCount > 0);
-            this.allocateButton.set_visible(!busy && Logic.ComposeDeck.appHasPortVars(selected));
+            this.allocateButton.set_visible(!busy && Logic.PortAllocator.appHasPortVars(selected));
 
-            if (busy) {
-                this.actionSpinner.set_visible(true);
-            } else {
-                this.actionSpinner.set_visible(false);
-            }
+            this.actionSpinner.set_visible(busy);
+        }
 
-            this.renderProgress (selected);
-            this.renderShortcuts (selected);
-            this.engineBanner.set_visible(!this.state.engineReachable);
-
+        private void renderServices (Logic.ComposeApp selected) {
             foreach (var group in this.serviceGroups) {
                 this.servicesBox.remove(group);
             }
@@ -218,22 +223,26 @@ namespace Views {
             }
             this.shortcutRows = new List<Adw.PreferencesRow>();
 
-            var shortcuts = Logic.ComposeDeck.listAppShortcuts(app);
+            var shortcuts = Logic.ShortcutStore.listAppShortcuts(app);
             bool hasShortcuts = shortcuts.length() > 0;
             this.shortcutsHeading.set_visible(hasShortcuts);
             this.shortcutsGroup.set_visible(hasShortcuts);
 
             foreach (var shortcut in shortcuts) {
-                var row = new Views.ShortcutRow(shortcut);
-                row.change_requested.connect(() => {
-                    var dialog = new Views.ShortcutEditor(app.name, shortcut.port, this.get_toplevel_window());
-                    dialog.present(this);
-                });
-                row.open_requested.connect(() => this.launchShortcut(shortcut));
-                this.shortcutsGroup.add(row);
-                this.shortcutRows.append(row);
+                this.appendShortcutRow (app, shortcut);
             }
 
+        }
+
+        private void appendShortcutRow (Logic.ComposeApp app, Logic.AppShortcut shortcut) {
+            var row = new Views.ShortcutRow(shortcut);
+            row.change_requested.connect(() => {
+                var dialog = new Views.ShortcutEditor(app.name, shortcut.port, this.get_toplevel_window());
+                dialog.present(this);
+            });
+            row.open_requested.connect(() => this.launchShortcut(shortcut));
+            this.shortcutsGroup.add(row);
+            this.shortcutRows.append(row);
         }
 
         /*

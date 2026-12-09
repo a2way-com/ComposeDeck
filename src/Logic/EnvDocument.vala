@@ -201,6 +201,44 @@ namespace Logic {
         }
 
         /*
+         * Entries of another document (e.g. .env.example) whose keys are
+         * missing here: skips blank keys and keys already present, and
+         * keeps only the first occurrence of each missing key.
+         */
+        public GLib.List<EnvLine> missingComparedTo (EnvDocument other) {
+            var missing = new GLib.List<EnvLine> ();
+            var present = new GLib.HashTable<string, bool> (str_hash, str_equal);
+            foreach (var line in this.entries ()) {
+                present.insert (line.key, true);
+            }
+            var seen = new GLib.HashTable<string, bool> (str_hash, str_equal);
+            foreach (var line in other.entries ()) {
+                if (line.key == "" || present.contains (line.key)) continue;
+                if (seen.contains (line.key)) continue;
+                seen.insert (line.key, true);
+                missing.append (line);
+            }
+            return missing;
+        }
+
+        /*
+         * The raw "# ..." lines directly above an entry, in file order,
+         * joined by newlines. A blank line ends the block.
+         */
+        public string commentRawsFor (EnvLine line) {
+            int start, end;
+            this.blockRangeFor (line, out start, out end);
+            if (end < 0) return "";
+
+            var raws = new StringBuilder ();
+            for (int i = start; i < end; i++) {
+                if (raws.len > 0) raws.append_c ('\n');
+                raws.append (this.lines.nth_data (i).raw);
+            }
+            return raws.str;
+        }
+
+        /*
          * Locates the comment block directly above an entry: end is the
          * entry index, start is the first contiguous COMMENT line above
          * it. Both are -1 when the line is not in the document.
@@ -252,30 +290,37 @@ namespace Logic {
             }
             if (blockCount == 0) return;
 
+            // Snapshot once: GLib.List nth_data is O(n), so index the
+            // document through a flat array instead of walking it per
+            // lookup. Keys are upper-cased once for the stable sort.
+            int total = (int) this.lines.length ();
+            var flat = new EnvLine[total];
+            int fi = 0;
+            foreach (var line in this.lines) flat[fi++] = line;
+
             int[] starts = new int[blockCount];
             int[] ends = new int[blockCount];
+            string[] keys = new string[blockCount];
             int pendingStart = headerEnd;
             int blockIndex = 0;
-            int index = 0;
-            foreach (var line in this.lines) {
-                if (line.kind == EnvLineKind.ENTRY) {
+            for (int i = 0; i < total; i++) {
+                if (flat[i].kind == EnvLineKind.ENTRY) {
                     starts[blockIndex] = pendingStart;
-                    ends[blockIndex] = index + 1;
+                    ends[blockIndex] = i + 1;
+                    keys[blockIndex] = flat[i].key.up ();
                     blockIndex++;
-                    pendingStart = index + 1;
+                    pendingStart = i + 1;
                 }
-                index++;
             }
 
             int[] order = new int[blockCount];
             for (int i = 0; i < blockCount; i++) order[i] = i;
             for (int i = 1; i < blockCount; i++) {
                 int current = order[i];
-                string currentKey = this.lines.nth_data (ends[current] - 1).key.up ();
+                string currentKey = keys[current];
                 int j = i - 1;
                 while (j >= 0) {
-                    string otherKey = this.lines.nth_data (ends[order[j]] - 1).key.up ();
-                    if (strcmp (otherKey, currentKey) <= 0) break;
+                    if (strcmp (keys[order[j]], currentKey) <= 0) break;
                     order[j + 1] = order[j];
                     j--;
                 }
@@ -284,15 +329,15 @@ namespace Logic {
 
             var sorted = new GLib.List<EnvLine> ();
             for (int i = 0; i < headerEnd; i++) {
-                sorted.append (this.lines.nth_data (i));
+                sorted.append (flat[i]);
             }
             foreach (var currentBlock in order) {
                 for (int i = starts[currentBlock]; i < ends[currentBlock]; i++) {
-                    sorted.append (this.lines.nth_data (i));
+                    sorted.append (flat[i]);
                 }
             }
-            for (int i = pendingStart; i < (int) this.lines.length (); i++) {
-                sorted.append (this.lines.nth_data (i));
+            for (int i = pendingStart; i < total; i++) {
+                sorted.append (flat[i]);
             }
             // A separator that travelled with a reordered block must not
             // become a leading blank line.

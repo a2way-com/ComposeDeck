@@ -8,6 +8,13 @@ namespace Logic {
      */
 
     public class ComposeService {
+        private const uint CONNECT_TIMEOUT = 2;
+        private const uint LIST_TIMEOUT = 5;
+        private const uint ACTION_TIMEOUT = 10;
+        private const int READ_CHUNK = 65536;
+        private const int ERROR_SNIPPET_MAX = 300;
+        private const int DETAIL_SNIPPET_MAX = 400;
+        private const int PORT_MAX = 65535;
         public const string OP_UP = "up";
         public const string OP_DOWN = "down";
         /*
@@ -239,7 +246,7 @@ namespace Logic {
          * response for an empty container list.
          */
         private static bool readAll (GLib.Socket socket, GLib.ByteArray response) {
-            var buf = new uint8[65536];
+            var buf = new uint8[READ_CHUNK];
             try {
                 ssize_t received;
                 while ((received = socket.receive(buf, null)) > 0) {
@@ -256,6 +263,34 @@ namespace Logic {
                 socket.close();
             } catch (Error e) {
                 // Ignore failures while closing a finished request.
+            }
+        }
+
+        /*
+         * Sends one HTTP/1.0 request with Connection: close and returns
+         * the status and body. Returns false only on transport failure
+         * (no socket, send/read error); HTTP error statuses still
+         * return true so callers decide whether to forget the socket.
+         */
+        private static bool fetchHttp (string sock, string request, uint timeoutSeconds, out int status, out string? body) {
+            status = -1;
+            body = null;
+            var socket = ComposeService.openSocket (sock, timeoutSeconds);
+            if (socket == null) return false;
+            try {
+                socket.send (request.data, null);
+                var response = new GLib.ByteArray ();
+                if (!ComposeService.readAll (socket, response)) return false;
+                response.append (new uint8[] { 0 });
+                string resp = (string) response.data;
+                status = ComposeService.httpStatus (resp);
+                int bodyStart = resp.index_of ("\r\n\r\n");
+                if (bodyStart >= 0) body = resp.substring (bodyStart + 4);
+                return true;
+            } catch (Error e) {
+                return false;
+            } finally {
+                ComposeService.closeQuietly (socket);
             }
         }
 
@@ -276,23 +311,10 @@ namespace Logic {
          * ready, so probe with a real GET /_ping and require a 200.
          */
         private static bool ping (string sock) {
-            var socket = ComposeService.openSocket(sock, 2);
-            if (socket == null) return false;
-
-            bool ok = false;
-            try {
-                string request = "GET /_ping HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n";
-                socket.send(request.data, null);
-                var response = new GLib.ByteArray();
-                if (ComposeService.readAll(socket, response)) {
-                    response.append(new uint8[] { 0 });
-                    ok = ComposeService.httpStatus((string) response.data) == 200;
-                }
-            } catch (Error e) {
-                ok = false;
-            }
-            ComposeService.closeQuietly(socket);
-            return ok;
+            int status;
+            string? body;
+            if (!ComposeService.fetchHttp (sock, "GET /_ping HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n", CONNECT_TIMEOUT, out status, out body)) return false;
+            return status == 200;
         }
 
         private static GLib.DBusProxy? systemdManager () {
@@ -494,34 +516,13 @@ namespace Logic {
             var result = new GLib.List<AppService>();
             if (sock == null) return result;
 
-            var socket = ComposeService.openSocket(sock, 5);
-            if (socket == null) {
-                ComposeService.forgetSocket(sock);
+            int httpStatus;
+            string? body;
+            if (!ComposeService.fetchHttp (sock, "GET /containers/json?all=true HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n", LIST_TIMEOUT, out httpStatus, out body)) {
+                ComposeService.forgetSocket (sock);
                 return result;
             }
-
-            bool received = false;
-            var response = new GLib.ByteArray();
-            try {
-                string request = "GET /containers/json?all=true HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n";
-                socket.send(request.data, null);
-                received = ComposeService.readAll(socket, response);
-            } catch (Error e) {
-                received = false;
-            }
-            ComposeService.closeQuietly(socket);
-
-            if (!received) {
-                ComposeService.forgetSocket(sock);
-                return result;
-            }
-
-            response.append(new uint8[] { 0 });
-            string resp = (string) response.data;
-            if (ComposeService.httpStatus(resp) != 200) return result;
-            int bodyStart = resp.index_of("\r\n\r\n");
-            if (bodyStart < 0) return result;
-            string body = resp.substring(bodyStart + 4);
+            if (httpStatus != 200 || body == null) return result;
 
             try {
                 var parser = new Json.Parser();
@@ -537,63 +538,16 @@ namespace Logic {
                     string state = obj.get_string_member("State");
                     bool running = (state == "running");
 
-                    string svcName = "";
-                    string containerName = "";
-                    string projectLabel = "";
-                    string configFiles = "";
-                    string workingDir = "";
-                    if (obj.has_member("Labels")) {
-                        var labels = obj.get_object_member("Labels");
-                        if (labels != null) {
-                            if (labels.has_member("com.docker.compose.service")) {
-                                svcName = labels.get_string_member("com.docker.compose.service");
-                            }
-                            if (labels.has_member("com.docker.compose.project")) {
-                                projectLabel = labels.get_string_member("com.docker.compose.project");
-                            }
-                            if (labels.has_member("com.docker.compose.project.config_files")) {
-                                configFiles = labels.get_string_member("com.docker.compose.project.config_files");
-                            }
-                            if (labels.has_member("com.docker.compose.project.working_dir")) {
-                                workingDir = labels.get_string_member("com.docker.compose.project.working_dir");
-                            }
-                        }
-                    }
-                    if (obj.has_member("Names")) {
-                        var names = obj.get_array_member("Names");
-                        if (names != null && names.get_length() > 0) {
-                            string? nm = names.get_string_element(0);
-                            if (nm != null) {
-                                string bare = nm;
-                                while (bare.has_prefix("/")) bare = bare.substring(1);
-                                containerName = bare;
-                                if (svcName == "" && bare.index_of("/") < 0 && bare != "") {
-                                    svcName = bare;
-                                }
-                            }
-                        }
-                    }
+                    string svcName;
+                    string projectLabel;
+                    string configFiles;
+                    string workingDir;
+                    ComposeService.parseContainerLabels (obj, out svcName, out projectLabel, out configFiles, out workingDir);
+                    string containerName = ComposeService.parseContainerName (obj, ref svcName);
 
                     string image = obj.has_member("Image") ? obj.get_string_member("Image") : "";
                     string status = obj.has_member("Status") ? obj.get_string_member("Status") : "";
-
-                    var ports = new GLib.List<AppPort>();
-                    if (obj.has_member("Ports")) {
-                        var portArray = obj.get_array_member("Ports");
-                        if (portArray != null) {
-                            for (int p = 0; p < portArray.get_length(); p++) {
-                                var portObj = portArray.get_object_element(p);
-                                if (portObj == null) continue;
-                                int privatePort = 0;
-                                int publicPort = 0;
-                                string type = "tcp";
-                                if (portObj.has_member("PrivatePort")) privatePort = (int) portObj.get_int_member("PrivatePort");
-                                if (portObj.has_member("PublicPort")) publicPort = (int) portObj.get_int_member("PublicPort");
-                                if (portObj.has_member("Type")) type = portObj.get_string_member("Type");
-                                ports.append(new AppPort(publicPort, privatePort, type));
-                            }
-                        }
-                    }
+                    var ports = ComposeService.parseContainerPorts (obj);
 
                     var service = new AppService(svcName, running);
                     service.containerName = containerName;
@@ -602,29 +556,7 @@ namespace Logic {
                     service.workingDir = workingDir;
                     service.image = image;
                     service.statusText = status;
-
-                    if (containerName != "") {
-                        string? inspect = ComposeService.containerInspect(containerName);
-                        if (inspect != null) {
-                            try {
-                                var hParser = new Json.Parser();
-                                hParser.load_from_data(inspect, -1);
-                                var hRoot = hParser.get_root();
-                                var hObj = hRoot != null ? hRoot.get_object() : null;
-                                if (hObj != null) {
-                                    var hState = hObj.get_object_member("State");
-                                    if (hState != null && hState.has_member("Health")) {
-                                        var hHealth = hState.get_object_member("Health");
-                                        if (hHealth != null && hHealth.has_member("Status")) {
-                                            service.healthStatus = hHealth.get_string_member("Status");
-                                        }
-                                    }
-                                }
-                            } catch (Error e) {
-                                // Ignore malformed inspect response.
-                            }
-                        }
-                    }
+                    service.healthStatus = ComposeService.fetchHealthStatus (containerName);
 
                     foreach (var port in ports) {
                         service.ports.append(port);
@@ -636,6 +568,99 @@ namespace Logic {
             } catch (Error e) {
                 return result;
             }
+        }
+
+        /*
+         * Compose origin labels for one listed container: service,
+         * project, config files, and working directory.
+         */
+        private static void parseContainerLabels (Json.Object obj, out string svcName, out string projectLabel, out string configFiles, out string workingDir) {
+            svcName = "";
+            projectLabel = "";
+            configFiles = "";
+            workingDir = "";
+            if (!obj.has_member ("Labels")) return;
+            var labels = obj.get_object_member ("Labels");
+            if (labels == null) return;
+            if (labels.has_member ("com.docker.compose.service")) {
+                svcName = labels.get_string_member ("com.docker.compose.service");
+            }
+            if (labels.has_member ("com.docker.compose.project")) {
+                projectLabel = labels.get_string_member ("com.docker.compose.project");
+            }
+            if (labels.has_member ("com.docker.compose.project.config_files")) {
+                configFiles = labels.get_string_member ("com.docker.compose.project.config_files");
+            }
+            if (labels.has_member ("com.docker.compose.project.working_dir")) {
+                workingDir = labels.get_string_member ("com.docker.compose.project.working_dir");
+            }
+        }
+
+        /*
+         * The container's bare name, falling back to it as the service
+         * name when no label names one. Engines without labels simply
+         * show their services as not created otherwise.
+         */
+        private static string parseContainerName (Json.Object obj, ref string svcName) {
+            if (!obj.has_member ("Names")) return "";
+            var names = obj.get_array_member ("Names");
+            if (names == null || names.get_length () == 0) return "";
+            string? nm = names.get_string_element (0);
+            if (nm == null) return "";
+            string bare = nm;
+            while (bare.has_prefix ("/")) bare = bare.substring (1);
+            if (svcName == "" && bare.index_of ("/") < 0 && bare != "") {
+                svcName = bare;
+            }
+            return bare;
+        }
+
+        /*
+         * Published port mappings for one listed container.
+         */
+        private static GLib.List<AppPort> parseContainerPorts (Json.Object obj) {
+            var ports = new GLib.List<AppPort> ();
+            if (!obj.has_member ("Ports")) return ports;
+            var portArray = obj.get_array_member ("Ports");
+            if (portArray == null) return ports;
+            for (int p = 0; p < portArray.get_length (); p++) {
+                var portObj = portArray.get_object_element (p);
+                if (portObj == null) continue;
+                int privatePort = 0;
+                int publicPort = 0;
+                string type = "tcp";
+                if (portObj.has_member ("PrivatePort")) privatePort = (int) portObj.get_int_member ("PrivatePort");
+                if (portObj.has_member ("PublicPort")) publicPort = (int) portObj.get_int_member ("PublicPort");
+                if (portObj.has_member ("Type")) type = portObj.get_string_member ("Type");
+                ports.append (new AppPort (publicPort, privatePort, type));
+            }
+            return ports;
+        }
+
+        /*
+         * The health status from a container inspect, or "" when the
+         * container reports none. Malformed responses stay empty.
+         */
+        private static string fetchHealthStatus (string containerName) {
+            if (containerName == "") return "";
+            string? inspect = ComposeService.containerInspect (containerName);
+            if (inspect == null) return "";
+            try {
+                var hParser = new Json.Parser ();
+                hParser.load_from_data (inspect, -1);
+                var hRoot = hParser.get_root ();
+                var hObj = hRoot != null ? hRoot.get_object () : null;
+                if (hObj == null) return "";
+                var hState = hObj.get_object_member ("State");
+                if (hState == null || !hState.has_member ("Health")) return "";
+                var hHealth = hState.get_object_member ("Health");
+                if (hHealth != null && hHealth.has_member ("Status")) {
+                    return hHealth.get_string_member ("Status");
+                }
+            } catch (Error e) {
+                // Ignore malformed inspect response.
+            }
+            return "";
         }
 
         /*
@@ -654,30 +679,13 @@ namespace Logic {
             }
             if (sock == null) return false;
 
-            var socket = ComposeService.openSocket(sock, 10);
-            if (socket == null) {
-                ComposeService.forgetSocket(sock);
+            int status;
+            string? body;
+            string request = method + " /containers/" + resource + " HTTP/1.0\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            if (!ComposeService.fetchHttp (sock, request, ACTION_TIMEOUT, out status, out body)) {
+                ComposeService.forgetSocket (sock);
                 return false;
             }
-
-            int status = -1;
-            string? body = null;
-            try {
-                string request = method + " /containers/" + resource + " HTTP/1.0\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-                socket.send(request.data, null);
-                var response = new GLib.ByteArray();
-                if (ComposeService.readAll(socket, response)) {
-                    response.append(new uint8[] { 0 });
-                    string resp = (string) response.data;
-                    status = ComposeService.httpStatus(resp);
-                    int bodyStart = resp.index_of("\r\n\r\n");
-                    if (bodyStart >= 0) body = resp.substring(bodyStart + 4).strip ();
-                }
-            } catch (Error e) {
-                status = -1;
-            }
-            ComposeService.closeQuietly(socket);
-
             if (status < 0) {
                 ComposeService.forgetSocket(sock);
                 return false;
@@ -712,7 +720,7 @@ namespace Logic {
             if (text == "") return null;
             text = text.replace ("\n", " ").replace ("\r", " ").strip ();
             while (text.contains ("  ")) text = text.replace ("  ", " ");
-            if (text.length > 300) text = text.substring (0, 300) + "…";
+            if (text.length > ERROR_SNIPPET_MAX) text = text.substring (0, ERROR_SNIPPET_MAX) + "…";
             return text;
         }
 
@@ -729,29 +737,14 @@ namespace Logic {
             string? sock = ComposeService.activeSocketPath();
             if (sock == null) return null;
 
-            var socket = ComposeService.openSocket(sock, 5);
-            if (socket == null) {
-                ComposeService.forgetSocket(sock);
+            int status;
+            string? body;
+            string request = "GET /containers/" + name + "/json HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+            if (!ComposeService.fetchHttp (sock, request, LIST_TIMEOUT, out status, out body)) {
+                ComposeService.forgetSocket (sock);
                 return null;
             }
-
-            string? body = null;
-            try {
-                string request = "GET /containers/" + name + "/json HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n";
-                socket.send(request.data, null);
-                var response = new GLib.ByteArray();
-                if (ComposeService.readAll(socket, response)) {
-                    response.append(new uint8[] { 0 });
-                    string resp = (string) response.data;
-                    int bodyStart = resp.index_of("\r\n\r\n");
-                    if (bodyStart >= 0 && ComposeService.httpStatus(resp) == 200) {
-                        body = resp.substring(bodyStart + 4);
-                    }
-                }
-            } catch (Error e) {
-                body = null;
-            }
-            ComposeService.closeQuietly(socket);
+            if (status != 200 || body == null) return null;
             return body;
         }
 
@@ -769,7 +762,7 @@ namespace Logic {
             }
             if (sock == null) return null;
 
-            var socket = ComposeService.openSocket(sock, 10);
+            var socket = ComposeService.openSocket (sock, ACTION_TIMEOUT);
             if (socket == null) {
                 ComposeService.forgetSocket(sock);
                 return null;
@@ -790,44 +783,11 @@ namespace Logic {
                 // We must work with raw bytes because the multiplexed log stream
                 // contains null bytes that would truncate a string.
                 uint8[] raw = response.data;
-                int bodyStart = -1;
-                for (int i = 0; i + 3 < raw.length; i++) {
-                    if (raw[i] == 0x0D && raw[i+1] == 0x0A && raw[i+2] == 0x0D && raw[i+3] == 0x0A) {
-                        bodyStart = i + 4;
-                        break;
-                    }
-                }
+                int bodyStart = ComposeService.findBodyStart (raw);
                 if (bodyStart < 0) return null;
 
-                // A frame header is a stream type (0-2) followed by three
-                // zero bytes. Containers with a TTY send raw text instead.
-                bool multiplexed = bodyStart + 8 <= raw.length
-                    && raw[bodyStart] <= 2
-                    && raw[bodyStart + 1] == 0
-                    && raw[bodyStart + 2] == 0
-                    && raw[bodyStart + 3] == 0;
-
-                if (multiplexed) {
-                    // Parse the multiplexed Docker log stream: each frame
-                    // has an 8-byte header (stream type, 3 reserved,
-                    // 4-byte big-endian size) followed by the payload.
-                    var result = new StringBuilder();
-                    int pos = bodyStart;
-                    while (pos + 8 <= raw.length) {
-                        uint32 size = ((uint32) raw[pos + 4] << 24)
-                                    | ((uint32) raw[pos + 5] << 16)
-                                    | ((uint32) raw[pos + 6] << 8)
-                                    | ((uint32) raw[pos + 7]);
-                        pos += 8;
-                        if (pos + (int) size > raw.length) size = (uint32) (raw.length - pos);
-                        for (uint32 i = 0; i < size; i++) {
-                            result.append_c((char) raw[pos + (int) i]);
-                        }
-                        pos += (int) size;
-                        if (size == 0) break;
-                    }
-                    if (result.len > 0) return result.str;
-                }
+                string? demuxed = ComposeService.decodeMultiplexedLogs (raw, bodyStart);
+                if (demuxed != null) return demuxed;
 
                 // Raw stream: return the body as-is.
                 var fallback = new StringBuilder();
@@ -842,6 +802,55 @@ namespace Logic {
             } finally {
                 ComposeService.closeQuietly(socket);
             }
+        }
+
+        /*
+         * Offset of the HTTP body in a raw response, or -1 when the
+         * header terminator is missing.
+         */
+        private static int findBodyStart (uint8[] raw) {
+            for (int i = 0; i + 3 < raw.length; i++) {
+                if (raw[i] == 0x0D && raw[i+1] == 0x0A && raw[i+2] == 0x0D && raw[i+3] == 0x0A) {
+                    return i + 4;
+                }
+            }
+            return -1;
+        }
+
+        /*
+         * Decodes a multiplexed Docker log stream: each frame has an
+         * 8-byte header (stream type 0-2, 3 reserved bytes, 4-byte
+         * big-endian size) followed by the payload. Returns null when
+         * the body is not multiplexed (TTY containers send raw text)
+         * or holds no payload, so the caller falls back to raw.
+         */
+        private static string? decodeMultiplexedLogs (uint8[] raw, int bodyStart) {
+            // A frame header is a stream type (0-2) followed by three
+            // zero bytes. Containers with a TTY send raw text instead.
+            bool multiplexed = bodyStart + 8 <= raw.length
+                && raw[bodyStart] <= 2
+                && raw[bodyStart + 1] == 0
+                && raw[bodyStart + 2] == 0
+                && raw[bodyStart + 3] == 0;
+            if (!multiplexed) return null;
+
+            var result = new StringBuilder();
+            int pos = bodyStart;
+            while (pos + 8 <= raw.length) {
+                uint32 size = ((uint32) raw[pos + 4] << 24)
+                            | ((uint32) raw[pos + 5] << 16)
+                            | ((uint32) raw[pos + 6] << 8)
+                            | ((uint32) raw[pos + 7]);
+                pos += 8;
+                if (pos + (int) size > raw.length) size = (uint32) (raw.length - pos);
+                for (uint32 i = 0; i < size; i++) {
+                    result.append_c((char) raw[pos + (int) i]);
+                }
+                pos += (int) size;
+                if (size == 0) break;
+            }
+            if (result.len > 0) return result.str;
+            return null;
         }
 
         /*
@@ -934,8 +943,26 @@ namespace Logic {
                 text.append (kept.nth_data (i));
             }
             string detail = text.str.strip ();
-            if (detail.length > 400) detail = detail.substring (0, 400) + "…";
+            if (detail.length > DETAIL_SNIPPET_MAX) detail = detail.substring (0, DETAIL_SNIPPET_MAX) + "…";
             return detail;
+        }
+
+        /*
+         * Writes one generated policy file under ComposeDeck's own
+         * settings directory, which the Flatpak shares with the host.
+         * Never installed as host policy. Returns the path or null.
+         */
+        private static string? writeSettingsFile (string name, string content) {
+            string path = Environment.get_home_dir () + "/.ComposeDeck/" + name;
+            try {
+                var dir = File.new_for_path (Environment.get_home_dir () + "/.ComposeDeck");
+                if (!dir.query_exists ()) dir.make_directory (null);
+                FileUtils.set_contents (path, content);
+                return path;
+            } catch (Error e) {
+                warning ("Could not write %s: %s".printf (name, e.message));
+                return null;
+            }
         }
 
         /*
@@ -947,27 +974,21 @@ namespace Logic {
          * with the host, and is never installed as host policy.
          */
         private static string? ensureFallbackConf (string registry) {
-            string path = Environment.get_home_dir () + "/.ComposeDeck/registries-fallback.conf";
             string content = "# Generated by ComposeDeck. Registry fallback for short image\n" +
                 "# names, used only for compose runs ComposeDeck spawns when the\n" +
                 "# host policy refuses an unqualified name without a TTY.\n" +
                 "unqualified-search-registries = [\"%s\"]\n".printf (registry) +
                 "short-name-mode = \"permissive\"\n";
-            try {
-                var dir = File.new_for_path (Environment.get_home_dir () + "/.ComposeDeck");
-                if (!dir.query_exists ()) dir.make_directory (null);
-                FileUtils.set_contents (path, content);
-                return path;
-            } catch (Error e) {
-                return null;
-            }
+            return ComposeService.writeSettingsFile ("registries-fallback.conf", content);
         }
 
         /*
          * Copies a flatpak-spawn argv and inserts one --env override right
-         * after --host, so only that run sees it.
+         * after --host, so only that run sees it. Requires the wrapper
+         * shape argv[0] == flatpak-spawn, argv[1] == --host.
          */
         private static string[] withEnv (string[] argv, string envArg) {
+            assert (argv.length >= 2 && argv[0] == "flatpak-spawn" && argv[1] == "--host");
             var scoped = new string[argv.length + 1];
             scoped[0] = argv[0];
             scoped[1] = argv[1];
@@ -988,20 +1009,12 @@ namespace Logic {
          * policy. Docker runs never see it.
          */
         private static string? ensureContainersConf () {
-            string path = Environment.get_home_dir () + "/.ComposeDeck/containers.conf";
             string content = "# Generated by ComposeDeck. Scoped user namespace for compose\n" +
                 "# runs ComposeDeck spawns: container UIDs map to the invoking\n" +
                 "# user, so bind-mounted project files stay owned by that user.\n" +
                 "[containers]\n" +
                 "userns = \"keep-id\"\n";
-            try {
-                var dir = File.new_for_path (Environment.get_home_dir () + "/.ComposeDeck");
-                if (!dir.query_exists ()) dir.make_directory (null);
-                FileUtils.set_contents (path, content);
-                return path;
-            } catch (Error e) {
-                return null;
-            }
+            return ComposeService.writeSettingsFile ("containers.conf", content);
         }
 
         /*
@@ -1069,6 +1082,17 @@ namespace Logic {
             return "%s compose up -d".printf (cli);
         }
 
+        /*
+         * One compose argv with the flatpak-spawn wrapper. The tail
+         * holds the real compose verb and flags; primary and fallback
+         * differ only in the binary name.
+         */
+        private static string[] composeArgv (string cliName, string directoryArg, string filePath, string[] tail) {
+            var argv = new string[] { "flatpak-spawn", "--host", directoryArg, cliName, "compose", "-f", filePath };
+            foreach (var arg in tail) argv += arg;
+            return argv;
+        }
+
         private static bool runComposeCommand (string path, string subcommand, bool forceRecreate, bool build, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
             string? filePath = ComposeService.composeFileFor (path);
@@ -1097,52 +1121,20 @@ namespace Logic {
             string[] primary;
             string[] fallback;
             string directoryArg = "--directory=" + path;
+            string[] tail;
             if (subcommand == ComposeService.OP_WIPE) {
-                primary = {
-                    "flatpak-spawn", "--host", directoryArg, cli, "compose",
-                    "-f", filePath, "down", "--remove-orphans", "--volumes", "--rmi", "all"
-                };
-                fallback = {
-                    "flatpak-spawn", "--host", directoryArg, fallbackCli,
-                    "-f", filePath, "down", "--remove-orphans", "--volumes", "--rmi", "all"
-                };
+                tail = { "down", "--remove-orphans", "--volumes", "--rmi", "all" };
             } else if (subcommand == ComposeService.OP_DOWN) {
-                primary = {
-                    "flatpak-spawn", "--host", directoryArg, cli, "compose",
-                    "-f", filePath, "down", "--remove-orphans"
-                };
-                fallback = {
-                    "flatpak-spawn", "--host", directoryArg, fallbackCli,
-                    "-f", filePath, "down", "--remove-orphans"
-                };
+                tail = { "down", "--remove-orphans" };
             } else if (build) {
-                primary = {
-                    "flatpak-spawn", "--host", directoryArg, cli, "compose",
-                    "-f", filePath, "up", "-d", "--force-recreate", "--build"
-                };
-                fallback = {
-                    "flatpak-spawn", "--host", directoryArg, fallbackCli,
-                    "-f", filePath, "up", "-d", "--force-recreate", "--build"
-                };
+                tail = { "up", "-d", "--force-recreate", "--build" };
             } else if (forceRecreate) {
-                primary = {
-                    "flatpak-spawn", "--host", directoryArg, cli, "compose",
-                    "-f", filePath, "up", "-d", "--force-recreate"
-                };
-                fallback = {
-                    "flatpak-spawn", "--host", directoryArg, fallbackCli,
-                    "-f", filePath, "up", "-d", "--force-recreate"
-                };
+                tail = { "up", "-d", "--force-recreate" };
             } else {
-                primary = {
-                    "flatpak-spawn", "--host", directoryArg, cli, "compose",
-                    "-f", filePath, "up", "-d"
-                };
-                fallback = {
-                    "flatpak-spawn", "--host", directoryArg, fallbackCli,
-                    "-f", filePath, "up", "-d"
-                };
+                tail = { "up", "-d" };
             }
+            primary = ComposeService.composeArgv (cli, directoryArg, filePath, tail);
+            fallback = ComposeService.composeArgv (fallbackCli, directoryArg, filePath, tail);
 
             string primaryOutput;
             int primaryStatus;
@@ -1254,7 +1246,7 @@ namespace Logic {
          * on all interfaces, both of which answer loopback connects.
          */
         public static bool tcpPortOpen (uint port) {
-            if (port == 0 || port > 65535) return false;
+            if (port == 0 || port > PORT_MAX) return false;
             try {
                 var target = new GLib.InetSocketAddress (
                     new GLib.InetAddress.loopback (GLib.SocketFamily.IPV4), (uint16) port);

@@ -32,7 +32,7 @@ namespace Views {
             // Use the host data dir: inside Flatpak, XDG_DATA_HOME points at
             // the sandbox-private ~/.var/app/<id>/data.
             return Environment.get_home_dir() + "/.local/share/applications/" +
-                Logic.ComposeDeck.portShortcutFileName(appName, port);
+                Logic.ShortcutStore.portShortcutFileName(appName, port);
         }
 
         public ShortcutEditor (string appName, uint port, Gtk.Window? parentWindow = null, string suggestedName = "", string suggestedUrl = "", string suggestedIcon = "", bool suggestedOwnBrowser = false) {
@@ -51,21 +51,7 @@ namespace Views {
             bool exists = ShortcutEditor.exists(this.appName, this.port);
 
             if (exists) {
-                string? rawText = Logic.FileUtil.readText (this.portShortcutPath ());
-                if (rawText != null) {
-                    foreach (var line in rawText.split ("\n")) {
-                        if (line.has_prefix("Name=")) {
-                            name = line.substring(5).strip();
-                        } else if (line.has_prefix("Icon=")) {
-                            icon = line.substring(5).strip();
-                        } else if (line.has_prefix("Exec=")) {
-                            url = Logic.ComposeDeck.extractExecUrl(line);
-                        } else if (line.has_prefix("X-ComposeDeck-OpenInOwnBrowser=")) {
-                            int eq = line.index_of("=");
-                            if (eq >= 0) ownBrowser = line.substring(eq + 1).strip() == "true";
-                        }
-                    }
-                }
+                this.loadExistingValues (ref name, ref url, ref icon, ref ownBrowser);
             }
 
             string resetName = defaultName;
@@ -73,15 +59,7 @@ namespace Views {
             string resetIcon = defaultIcon;
             bool resetOwnBrowser = false;
             if (!exists && (suggestedName != "" || suggestedUrl != "" || suggestedIcon != "" || suggestedOwnBrowser)) {
-                if (suggestedName != "") {
-                    name = suggestedName;
-                    if (Logic.ComposeDeck.shortcutNameUsed (name, this.portShortcutPath ())) {
-                        name = "%s — %s".printf (name, this.appName);
-                    }
-                }
-                if (suggestedUrl != "") url = suggestedUrl;
-                if (suggestedIcon != "") icon = suggestedIcon;
-                ownBrowser = suggestedOwnBrowser;
+                this.applySuggestedValues (suggestedName, suggestedUrl, suggestedIcon, suggestedOwnBrowser, ref name, ref url, ref icon, ref ownBrowser);
                 resetName = name;
                 resetUrl = url;
                 resetIcon = icon;
@@ -123,6 +101,43 @@ namespace Views {
 
         private string portShortcutPath () {
             return ShortcutEditor.shortcutPath(this.appName, this.port);
+        }
+
+        /*
+         * Fills name, url, icon, and browser mode from the existing
+         * .desktop file. Missing values keep their defaults.
+         */
+        private void loadExistingValues (ref string name, ref string url, ref string icon, ref bool ownBrowser) {
+            string? rawText = Logic.FileUtil.readText (this.portShortcutPath ());
+            if (rawText == null) return;
+            foreach (var line in rawText.split ("\n")) {
+                if (line.has_prefix ("Name=")) {
+                    name = line.substring (5).strip ();
+                } else if (line.has_prefix ("Icon=")) {
+                    icon = line.substring (5).strip ();
+                } else if (line.has_prefix ("Exec=")) {
+                    url = Logic.ShortcutStore.extractExecUrl (line);
+                } else if (line.has_prefix ("X-ComposeDeck-OpenInOwnBrowser=")) {
+                    int eq = line.index_of ("=");
+                    if (eq >= 0) ownBrowser = line.substring (eq + 1).strip () == "true";
+                }
+            }
+        }
+
+        /*
+         * Applies probed shortcut suggestions, disambiguating a name
+         * that another app already uses.
+         */
+        private void applySuggestedValues (string suggestedName, string suggestedUrl, string suggestedIcon, bool suggestedOwnBrowser, ref string name, ref string url, ref string icon, ref bool ownBrowser) {
+            if (suggestedName != "") {
+                name = suggestedName;
+                if (Logic.ShortcutStore.shortcutNameUsed (name, this.portShortcutPath ())) {
+                    name = "%s — %s".printf (name, this.appName);
+                }
+            }
+            if (suggestedUrl != "") url = suggestedUrl;
+            if (suggestedIcon != "") icon = suggestedIcon;
+            ownBrowser = suggestedOwnBrowser;
         }
 
         private void onResponse (string response) {
@@ -207,8 +222,8 @@ namespace Views {
                 shortcutFileBase = shortcutFileBase.substring(0, shortcutFileBase.length - 8);
             }
 
-            Logic.ComposeDeck.cleanupLegacyPortalEntriesFor(
-                Logic.ComposeDeck.legacySegment(this.appName, this.port));
+            Logic.ShortcutStore.cleanupLegacyPortalEntriesFor(
+                Logic.ShortcutStore.legacySegment(this.appName, this.port));
 
             string oldProfileName = "";
             string content;
@@ -232,14 +247,14 @@ namespace Views {
                         }
                         if (browser.profileMode) {
                             string newName = shortcutName.replace("\n", " ").replace("\r", " ");
-                            Logic.ComposeDeck.moveWebAppProfile(oldName, newName);
+                            Logic.ShortcutStore.moveWebAppProfile(oldName, newName);
                         } else {
                             oldProfileName = oldName;
                         }
                     }
                 }
 
-                content = Logic.ComposeDeck.buildOwnBrowserShortcut(browser, shortcutName, shortcutIcon, shortcutUrl, shortcutFileBase);
+                content = Logic.ShortcutStore.buildOwnBrowserShortcut(browser, shortcutName, shortcutIcon, shortcutUrl, shortcutFileBase);
             } else {
                 string safeName = shortcutName.replace("\n", " ").replace("\r", " ");
                 string safeUrl = shortcutUrl.replace("\"", "%22").replace("\n", "");
@@ -262,8 +277,8 @@ namespace Views {
                 return;
             }
 
-            if (oldProfileName != "" && !Logic.ComposeDeck.webAppProfileShared(oldProfileName, path)) {
-                Logic.ComposeDeck.cleanupWebAppProfile(oldProfileName);
+            if (oldProfileName != "" && !Logic.ShortcutStore.webAppProfileShared(oldProfileName, path)) {
+                Logic.ShortcutStore.cleanupWebAppProfile(oldProfileName);
             }
 
             state.actionSuccess = "Shortcut saved.";
@@ -296,10 +311,10 @@ namespace Views {
                 return;
             }
 
-            Logic.ComposeDeck.cleanupLegacyPortalEntriesFor(
-                Logic.ComposeDeck.legacySegment(this.appName, this.port));
-            if (profileMode && name != "" && !Logic.ComposeDeck.webAppProfileShared(name, path)) {
-                Logic.ComposeDeck.cleanupWebAppProfile(name);
+            Logic.ShortcutStore.cleanupLegacyPortalEntriesFor(
+                Logic.ShortcutStore.legacySegment(this.appName, this.port));
+            if (profileMode && name != "" && !Logic.ShortcutStore.webAppProfileShared(name, path)) {
+                Logic.ShortcutStore.cleanupWebAppProfile(name);
             }
             state.actionSuccess = "Shortcut removed.";
             state.changed();

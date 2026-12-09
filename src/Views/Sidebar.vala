@@ -73,25 +73,30 @@ namespace Views {
             }
         }
 
-        private void render () {
-            this.removeAllRows();
-
+        private void appendOverviewRow () {
             var overviewRow = new OverviewRow();
             this.listBox.append(overviewRow);
 
             if (this.state.overviewSelected) {
                 this.listBox.select_row(overviewRow);
             }
+        }
 
-            foreach (var app in this.state.apps) {
-                var appRow = new AppRow(app);
-                this.listBox.append(appRow);
+        private void appendAppRow (Logic.ComposeApp app) {
+            var appRow = new AppRow(app);
+            this.listBox.append(appRow);
 
-                if (this.state.selectedApp != null && this.state.selectedApp.path == app.path) {
-                    this.listBox.select_row(appRow);
-                }
+            if (this.state.selectedApp != null && this.state.selectedApp.path == app.path) {
+                this.listBox.select_row(appRow);
             }
+        }
 
+        private void render () {
+            this.removeAllRows();
+            this.appendOverviewRow ();
+            foreach (var app in this.state.apps) {
+                this.appendAppRow (app);
+            }
             this.onSearchChanged ();
         }
     }

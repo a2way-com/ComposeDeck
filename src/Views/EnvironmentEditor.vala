@@ -116,18 +116,10 @@ namespace Views {
                 string? loadError;
                 var example = Logic.EnvDocument.load (examplePath, out loadError);
                 if (loadError == null) {
-                    var present = new GLib.HashTable<string, bool> (str_hash, str_equal);
-                    foreach (var line in this.document.entries ()) {
-                        present.insert (line.key, true);
-                    }
-                    var seen = new GLib.HashTable<string, bool> (str_hash, str_equal);
-                    foreach (var line in example.entries ()) {
-                        if (line.key == "" || present.contains (line.key)) continue;
-                        if (seen.contains (line.key)) continue;
-                        seen.insert (line.key, true);
+                    foreach (var line in this.document.missingComparedTo (example)) {
                         this.exampleKeys += line.key;
                         this.exampleValues += line.value;
-                        this.exampleComments += this.exampleCommentRaws (example, line);
+                        this.exampleComments += example.commentRawsFor (line);
                     }
                 }
             }
@@ -137,6 +129,17 @@ namespace Views {
                 return;
             }
 
+            this.exampleDropDown.set_model (this.buildExampleLabelModel ());
+            this.exampleDropDown.set_selected (0);
+            this.exampleBox.set_visible (true);
+            this.updateExampleComment ();
+        }
+
+        /*
+         * Picker rows as "KEY — value preview", with long defaults
+         * truncated so the dropdown stays readable.
+         */
+        private Gtk.StringList buildExampleLabelModel () {
             var labelModel = new Gtk.StringList (null);
             for (int i = 0; i < this.exampleKeys.length; i++) {
                 string preview = this.exampleValues[i].strip ();
@@ -147,40 +150,7 @@ namespace Views {
                     ? "%s — %s".printf (this.exampleKeys[i], preview)
                     : this.exampleKeys[i]);
             }
-            this.exampleDropDown.set_model (labelModel);
-            this.exampleDropDown.set_selected (0);
-            this.exampleBox.set_visible (true);
-            this.updateExampleComment ();
-        }
-
-        /*
-         * The raw "# ..." lines directly above an example entry, in
-         * file order, joined by newlines. A blank line ends the block.
-         */
-        private string exampleCommentRaws (Logic.EnvDocument example, Logic.EnvLine line) {
-            int end = -1;
-            int index = 0;
-            foreach (var candidate in example.lines) {
-                if (candidate == line) {
-                    end = index;
-                    break;
-                }
-                index++;
-            }
-            if (end < 0) return "";
-
-            int start = end;
-            while (start > 0 &&
-                    example.lines.nth_data (start - 1).kind == Logic.EnvLineKind.COMMENT) {
-                start--;
-            }
-
-            var raws = new StringBuilder ();
-            for (int i = start; i < end; i++) {
-                if (raws.len > 0) raws.append_c ('\n');
-                raws.append (example.lines.nth_data (i).raw);
-            }
-            return raws.str;
+            return labelModel;
         }
 
         /*
@@ -237,10 +207,11 @@ namespace Views {
         }
 
         /*
-         * Copies edited values into the document and reports whether every
-         * key is a valid, unique variable name.
+         * Validates every row's key without touching the document, so a
+         * failed check never leaves half the edits committed. Marks the
+         * bad rows for the user to fix.
          */
-        private bool commitRows () {
+        private bool validateRows () {
             var seen = new GLib.HashTable<string, bool> (str_hash, str_equal);
             bool allValid = true;
 
@@ -253,9 +224,24 @@ namespace Views {
                     continue;
                 }
                 seen.insert (key, true);
-                row.commit ();
             }
             return allValid;
+        }
+
+        private void commitValidatedRows () {
+            foreach (var row in this.rows) {
+                row.commit ();
+            }
+        }
+
+        /*
+         * Copies edited values into the document and reports whether every
+         * key is a valid, unique variable name.
+         */
+        private bool commitRows () {
+            if (!this.validateRows ()) return false;
+            this.commitValidatedRows ();
+            return true;
         }
 
         private void updateEmptyState () {

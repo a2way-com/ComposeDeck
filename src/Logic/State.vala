@@ -17,10 +17,10 @@ namespace Logic {
         public string containerEngine = "auto";
         public string shortNameFallback = "docker.io";
         public string shortNameFallbackCustom = "";
-        public int refreshInterval = 10;
+        public int refreshInterval = DEFAULT_REFRESH_INTERVAL;
         public bool pinnedFirst = true;
-        public int windowWidth = 1000;
-        public int windowHeight = 700;
+        public int windowWidth = DEFAULT_WINDOW_WIDTH;
+        public int windowHeight = DEFAULT_WINDOW_HEIGHT;
         public string webAppBrowser = "";
         public GLib.List<string> pinnedApps = new GLib.List<string> ();
 
@@ -115,7 +115,7 @@ namespace Logic {
                 }
                 if (obj.has_member("refreshInterval")) {
                     this.refreshInterval = (int) obj.get_int_member("refreshInterval");
-                    if (this.refreshInterval < 1) this.refreshInterval = 10;
+                    if (this.refreshInterval < 1) this.refreshInterval = DEFAULT_REFRESH_INTERVAL;
                 }
                 if (obj.has_member("pinnedFirst")) {
                     this.pinnedFirst = obj.get_boolean_member("pinnedFirst");

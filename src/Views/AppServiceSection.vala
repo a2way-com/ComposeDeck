@@ -146,105 +146,112 @@ namespace Views {
             grid.set_row_spacing (6);
             grid.set_halign (Gtk.Align.START);
 
-            var hostHeader = new Gtk.Label ("Host");
-            hostHeader.add_css_class ("caption");
-            hostHeader.add_css_class ("dim-label");
-            hostHeader.set_xalign (0f);
+            var hostHeader = this.tableHeaderLabel ("Host");
             grid.attach (hostHeader, 0, 0, 1, 1);
 
-            var containerHeader = new Gtk.Label ("Container");
-            containerHeader.add_css_class ("caption");
-            containerHeader.add_css_class ("dim-label");
-            containerHeader.set_xalign (0f);
+            var containerHeader = this.tableHeaderLabel ("Container");
             grid.attach (containerHeader, 1, 0, 1, 1);
 
-            var protocolHeader = new Gtk.Label ("Protocol");
-            protocolHeader.add_css_class ("caption");
-            protocolHeader.add_css_class ("dim-label");
-            protocolHeader.set_xalign (0f);
+            var protocolHeader = this.tableHeaderLabel ("Protocol");
             grid.attach (protocolHeader, 2, 0, 1, 1);
 
             int rowIndex = 1;
             foreach (var port in ports) {
-                string proto = port.protocol != "" ? port.protocol : "tcp";
-                uint publicPort = port.publicPort > 0 ? (uint) port.publicPort : 0;
-                bool canOpen = publicPort > 0 && proto == "tcp";
-
-                if (publicPort > 0) {
-                    var hostBox = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
-                    hostBox.set_halign (Gtk.Align.START);
-                    hostBox.set_valign (Gtk.Align.CENTER);
-
-                    var hostLabel = new Gtk.Label ("%u".printf (publicPort));
-                    hostLabel.add_css_class ("monospace");
-                    hostLabel.set_selectable (true);
-                    hostBox.append (hostLabel);
-
-                    if (canOpen) {
-                        string url = "http://localhost:%u".printf (publicPort);
-                        var openButton = new Gtk.Button ();
-                        var openIcon = new Gtk.Image ();
-                        openIcon.icon_name = "web-browser-symbolic";
-                        openIcon.set_pixel_size (16);
-                        openButton.set_child (openIcon);
-                        openButton.set_hexpand (false);
-                        openButton.set_valign (Gtk.Align.CENTER);
-                        openButton.add_css_class ("flat");
-                        openButton.set_tooltip_text ("Open %s".printf (url));
-                        openButton.clicked.connect (() => {
-                            try {
-                                GLib.AppInfo.launch_default_for_uri (url, null);
-                            } catch (Error e) {
-                                var state = Logic.Application.getState ();
-                                state.actionError = "Could not open %s".printf (url);
-                                state.changed ();
-                            }
-                        });
-                        hostBox.append (openButton);
-                    }
-                    grid.attach (hostBox, 0, rowIndex, 1, 1);
-                } else {
-                    var hostLabel = new Gtk.Label ("—");
-                    hostLabel.add_css_class ("dim-label");
-                    hostLabel.set_xalign (0f);
-                    grid.attach (hostLabel, 0, rowIndex, 1, 1);
-                }
-
-                var containerLabel = new Gtk.Label ("%d".printf (port.privatePort));
-                containerLabel.add_css_class ("monospace");
-                containerLabel.set_xalign (0f);
-                containerLabel.set_selectable (true);
-                grid.attach (containerLabel, 1, rowIndex, 1, 1);
-
-                var protocolLabel = new Gtk.Label (proto);
-                protocolLabel.add_css_class ("monospace");
-                protocolLabel.set_xalign (0f);
-                protocolLabel.set_selectable (true);
-                grid.attach (protocolLabel, 2, rowIndex, 1, 1);
-
-                var actionsBox = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
-                actionsBox.set_halign (Gtk.Align.END);
-                actionsBox.set_valign (Gtk.Align.CENTER);
-
-                if (canOpen) {
-                    var shortcutButton = new Gtk.Button ();
-                    shortcutButton.set_label (ShortcutEditor.exists (this.app.name, publicPort) ? "Change shortcut" : "Add shortcut");
-                    shortcutButton.set_hexpand (false);
-                    shortcutButton.set_valign (Gtk.Align.CENTER);
-                    shortcutButton.add_css_class ("flat");
-                    shortcutButton.clicked.connect (() => {
-                        var dialog = new ShortcutEditor (this.app.name, publicPort, this.parentWindow, "", "", Logic.ComposeDeck.probeAppIcon (this.app.path, this.service.name, port.privatePort), false);
-                        dialog.present (this);
-                    });
-                    actionsBox.append (shortcutButton);
-                }
-
-                grid.attach (actionsBox, 3, rowIndex, 1, 1);
+                this.appendPortRow (grid, rowIndex, port);
                 rowIndex++;
             }
 
             tableBox.append (grid);
             this.portsExpander.add_row (tableBox);
+        }
+
+        private Gtk.Label tableHeaderLabel (string text) {
+            var header = new Gtk.Label (text);
+            header.add_css_class ("caption");
+            header.add_css_class ("dim-label");
+            header.set_xalign (0f);
+            return header;
+        }
+
+        /*
+         * One published-port row: host binding with an opener, the
+         * container port, the protocol, and the shortcut action.
+         */
+        private void appendPortRow (Gtk.Grid grid, int rowIndex, AppPort port) {
+            string proto = port.protocol != "" ? port.protocol : "tcp";
+            uint publicPort = port.publicPort > 0 ? (uint) port.publicPort : 0;
+            bool canOpen = publicPort > 0 && proto == "tcp";
+
+            if (publicPort > 0) {
+                var hostBox = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
+                hostBox.set_halign (Gtk.Align.START);
+                hostBox.set_valign (Gtk.Align.CENTER);
+
+                var hostLabel = new Gtk.Label ("%u".printf (publicPort));
+                hostLabel.add_css_class ("monospace");
+                hostLabel.set_selectable (true);
+                hostBox.append (hostLabel);
+
+                if (canOpen) {
+                    string url = "http://localhost:%u".printf (publicPort);
+                    var openButton = new Gtk.Button ();
+                    var openIcon = new Gtk.Image ();
+                    openIcon.icon_name = "web-browser-symbolic";
+                    openIcon.set_pixel_size (16);
+                    openButton.set_child (openIcon);
+                    openButton.set_hexpand (false);
+                    openButton.set_valign (Gtk.Align.CENTER);
+                    openButton.add_css_class ("flat");
+                    openButton.set_tooltip_text ("Open %s".printf (url));
+                    openButton.clicked.connect (() => {
+                        try {
+                            GLib.AppInfo.launch_default_for_uri (url, null);
+                        } catch (Error e) {
+                            var state = Logic.Application.getState ();
+                            state.actionError = "Could not open %s".printf (url);
+                            state.changed ();
+                        }
+                    });
+                    hostBox.append (openButton);
+                }
+                grid.attach (hostBox, 0, rowIndex, 1, 1);
+            } else {
+                var hostLabel = new Gtk.Label ("—");
+                hostLabel.add_css_class ("dim-label");
+                hostLabel.set_xalign (0f);
+                grid.attach (hostLabel, 0, rowIndex, 1, 1);
+            }
+
+            var containerLabel = new Gtk.Label ("%d".printf (port.privatePort));
+            containerLabel.add_css_class ("monospace");
+            containerLabel.set_xalign (0f);
+            containerLabel.set_selectable (true);
+            grid.attach (containerLabel, 1, rowIndex, 1, 1);
+
+            var protocolLabel = new Gtk.Label (proto);
+            protocolLabel.add_css_class ("monospace");
+            protocolLabel.set_xalign (0f);
+            protocolLabel.set_selectable (true);
+            grid.attach (protocolLabel, 2, rowIndex, 1, 1);
+
+            var actionsBox = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
+            actionsBox.set_halign (Gtk.Align.END);
+            actionsBox.set_valign (Gtk.Align.CENTER);
+
+            if (canOpen) {
+                var shortcutButton = new Gtk.Button ();
+                shortcutButton.set_label (ShortcutEditor.exists (this.app.name, publicPort) ? "Change shortcut" : "Add shortcut");
+                shortcutButton.set_hexpand (false);
+                shortcutButton.set_valign (Gtk.Align.CENTER);
+                shortcutButton.add_css_class ("flat");
+                shortcutButton.clicked.connect (() => {
+                    var dialog = new ShortcutEditor (this.app.name, publicPort, this.parentWindow, "", "", Logic.ShortcutStore.probeAppIcon (this.app.path, this.service.name, port.privatePort), false);
+                    dialog.present (this);
+                });
+                actionsBox.append (shortcutButton);
+            }
+
+            grid.attach (actionsBox, 3, rowIndex, 1, 1);
         }
     }
 }

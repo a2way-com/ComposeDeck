@@ -3,6 +3,8 @@ using GLib;
 namespace Logic {
     /*
      * AppPort — one published port of a service/container.
+     * Constructor order is (host, container, protocol): the host
+     * port is 0 when exposed but not published.
      */
 
     public class AppPort {

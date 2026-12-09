@@ -49,7 +49,7 @@ namespace Logic {
             if (browser != null && browser.id != state.webAppBrowser) {
                 state.webAppBrowser = browser.id;
                 state.saveSettings ();
-                ComposeDeck.rewriteAppShortcuts ();
+                ShortcutStore.rewriteAppShortcuts ();
             } else if (browser == null && state.webAppBrowser != "") {
                 state.webAppBrowser = "";
                 state.saveSettings ();
@@ -121,109 +121,11 @@ namespace Logic {
                     var file = File.new_for_path(path);
                     if (file.query_file_type(FileQueryInfoFlags.NOFOLLOW_SYMLINKS) != FileType.DIRECTORY)
                         continue;
-
-                    string[] composeNames = {
-                        "compose.yaml", "compose.yml",
-                        "docker-compose.yaml", "docker-compose.yml"
-                    };
-                    bool hasCompose = false;
-                    foreach (var composeName in composeNames) {
-                        if (File.new_for_path(path + "/" + composeName).query_exists()) {
-                            hasCompose = true;
-                            break;
-                        }
-                    }
-                    if (!hasCompose)
+                    if (ComposeYaml.composeFilePath (path) == null)
                         continue;
 
-                    if (!queryOk) failedPaths.insert (path, true);
-
-                    // Services declared in the compose files but with no
-                    // container yet, so they can be surfaced and created.
-                    var declared = ComposeDeck.scanServiceNames (path);
-                    var declaredNames = new HashTable<string, bool> (str_hash, str_equal);
-                    foreach (var name in declared) declaredNames.insert (name, true);
-
-                    var services = ComposeDeck.selectAppContainers (allContainers, path);
-
-                    // Containers whose service is no longer in the compose
-                    // file are orphans; keep them visible until removed.
-                    int orphanCount = 0;
-                    foreach (var svc in services) {
-                        if (declared.length() == 0 || svc.containerName == "")
-                            continue;
-                        if (declaredNames.contains (svc.name))
-                            continue;
-                        svc.orphan = true;
-                        orphanCount++;
-                    }
-
-                    var existingNames = new HashTable<string, bool> (str_hash, str_equal);
-                    foreach (var svc in services) existingNames.insert (svc.name, true);
-                    foreach (var name in declared) {
-                        if (!existingNames.contains (name)) {
-                            var missing = new AppService (name, false);
-                            missing.statusText = "Not created";
-                            services.append (missing);
-                        }
-                    }
-
-                    // Declared image and ports for services the engine
-                    // knows nothing about yet, so a never-run app still
-                    // shows checkable rows and shortcut actions.
-                    ComposeDeck.enrichDeclaredServices (path, services);
-
-                    int runningCount = 0;
-                    foreach (var svc in services) {
-                        if (svc.running) runningCount++;
-                    }
-                    bool anyRunning = runningCount > 0;
-                    var app = new ComposeApp(entry, path, anyRunning);
-
-                    // The live project label when anything runs, the file
-                    // fallback for dormant apps.
-                    string projectName = "";
-                    foreach (var svc in services) {
-                        if (svc.projectLabel != "") {
-                            projectName = svc.projectLabel;
-                            break;
-                        }
-                    }
-                    if (projectName == "") projectName = ComposeDeck.composeProjectName (path);
-                    app.projectName = projectName;
-                    app.runningCount = runningCount;
-                    app.serviceCount = (int) services.length();
-                    app.orphanCount = orphanCount;
-                    app.services = (owned) services;
-                    app.services.sort ((a, b) => {
-                        if (a.name < b.name) return -1;
-                        if (a.name > b.name) return 1;
-                        return 0;
-                    });
-
-                    // Reorder by compose file order; unknown services stay
-                    // in the alphabetical fallback order.
-                    if (declared.length() > 0) {
-                        var ordered = new List<AppService> ();
-                        var used = new HashTable<string, bool> (str_hash, str_equal);
-                        foreach (var name in declared) {
-                            foreach (var svc in app.services) {
-                                if (svc.name == name && !used.contains (name)) {
-                                    ordered.append (svc);
-                                    used.insert (name, true);
-                                    break;
-                                }
-                            }
-                        }
-                        foreach (var svc in app.services) {
-                            if (!used.contains (svc.name)) ordered.append (svc);
-                        }
-                        app.services = (owned) ordered;
-                    }
-
-                    ComposeDeck.refreshAppEnvironment (app);
-
-                    apps.append(app);
+                    var app = ComposeDeck.buildApp (entry, path, allContainers, queryOk, failedPaths);
+                    if (app != null) apps.append (app);
                 }
             } catch (Error e) {
                 // ~/Apps/ may not exist yet
@@ -238,648 +140,102 @@ namespace Logic {
         }
 
         /*
-         * The compose file ComposeDeck uses for an app folder, or null when
-         * the folder has none.
+         * Builds one discovered app: declared services, orphans,
+         * enrichment, counts, ordering, and environment summary.
+         * Returns null when the folder holds no compose project.
          */
-        private static string? composeFilePath (string path) {
-            string[] composeNames = {
-                "compose.yaml", "compose.yml",
-                "docker-compose.yaml", "docker-compose.yml"
-            };
-            foreach (var composeName in composeNames) {
-                string candidate = path + "/" + composeName;
-                if (File.new_for_path(candidate).query_exists ()) {
-                    return candidate;
-                }
-            }
-            return null;
-        }
+        private static ComposeApp? buildApp (string entry, string path, GLib.List<AppService> allContainers, bool queryOk, HashTable<string, bool> failedPaths) {
+            if (!queryOk) failedPaths.insert (path, true);
 
-        /*
-         * Reads the top-level "name:" from the compose file, falling back to
-         * the folder name. Podman and Docker label containers with this
-         * project name.
-         */
-        private static string composeProjectName (string path) {
-            string fallback = GLib.Path.get_basename(path).down();
-            string? filePath = ComposeDeck.composeFilePath (path);
-            if (filePath == null) return fallback;
+            // Services declared in the compose files but with no
+            // container yet, so they can be surfaced and created.
+            var declared = ComposeYaml.scanServiceNames (path);
+            var declaredNames = new HashTable<string, bool> (str_hash, str_equal);
+            foreach (var name in declared) declaredNames.insert (name, true);
 
-            string? projText = Logic.FileUtil.readText (filePath);
-            if (projText != null) {
-                foreach (var rawLine in projText.split ("\n")) {
-                    if (rawLine.length == 0) continue;
-                    // Only top-level keys: no leading whitespace.
-                    if (rawLine[0] == ' ' || rawLine[0] == '\t') continue;
-                    if (!rawLine.has_prefix ("name")) continue;
-                    int colon = rawLine.index_of (":");
-                    if (colon < 0) continue;
-                    if (rawLine.substring (0, colon).strip () != "name") continue;
-                    string value = rawLine.substring (colon + 1).strip ();
-                    int comment = value.index_of (" #");
-                    if (comment >= 0) value = value.substring (0, comment).strip ();
-                    if (value.length >= 2) {
-                        if ((value[0] == '"' && value[value.length - 1] == '"') ||
-                            (value[0] == '\'' && value[value.length - 1] == '\'')) {
-                            value = value.substring (1, value.length - 2);
-                        }
-                    }
-                    if (value != "") return value;
-                }
-            }
-            return fallback;
-        }
+            var services = ComposeDeck.selectAppContainers (allContainers, path);
 
-        /*
-         * Service names in one compose file, in file order. Only the
-         * top-level `services:` keys are read; nothing is resolved.
-         */
-        private static GLib.List<string> scanFileServiceNames (string file) {
-            var names = new GLib.List<string> ();
-            string? scanText = Logic.FileUtil.readText (file);
-            if (scanText != null) {
-                bool inServices = false;
-                int serviceIndent = -1;
-                foreach (var line in scanText.split ("\n")) {
-                    string trimmed = line.strip ();
-                    if (trimmed == "" || trimmed.has_prefix ("#")) continue;
-
-                    int indent = 0;
-                    while (indent < line.length && line[indent] == ' ') indent++;
-
-                    if (!inServices) {
-                        if (line.has_prefix ("services:")) inServices = true;
-                        continue;
-                    }
-                    if (indent == 0) break;
-                    if (serviceIndent < 0) serviceIndent = indent;
-                    if (indent != serviceIndent) continue;
-
-                    int colon = trimmed.index_of (":");
-                    if (colon <= 0) continue;
-                    string name = trimmed.substring (0, colon).strip ();
-                    if (name == "") continue;
-                    names.append (name);
-                }
-            }
-            return names;
-        }
-
-        /*
-         * Service names for one app in file order: the main compose
-         * file plus its includes, deduplicated. This is the only
-         * thing ComposeDeck still reads from compose files besides
-         * finding them; everything else comes from the engine.
-         */
-        private static GLib.List<string> scanServiceNames (string path) {
-            var names = new GLib.List<string> ();
-            var seen = new HashTable<string, bool> (str_hash, str_equal);
-            string? filePath = ComposeDeck.composeFilePath (path);
-            if (filePath == null) return names;
-            foreach (var file in ComposeDeck.composeModelFiles (path, filePath)) {
-                foreach (var name in ComposeDeck.scanFileServiceNames (file)) {
-                    if (seen.contains (name)) continue;
-                    seen.insert (name, true);
-                    names.append (name);
-                }
-            }
-            return names;
-        }
-
-        /*
-         * Compose-declared config for services that have no container
-         * yet (and for stopped containers that publish nothing): image
-         * and ports read from the compose files with .env substitution,
-         * so a never-run app still shows something checkable and its
-         * ports still offer Add shortcut.
-         */
-        private static HashTable<string, string> composeEnvMap (string appPath) {
-            var map = new HashTable<string, string> (str_hash, str_equal);
-            string? loadError;
-            var document = Logic.EnvDocument.load (Logic.EnvDocument.envPath (appPath), out loadError);
-            foreach (var line in document.entries ()) {
-                map.insert (line.key, line.value);
-            }
-            return map;
-        }
-
-        /*
-         * Removes a trailing " # comment" that is not inside single or
-         * double quotes, so compose scalars parse without their comment.
-         */
-        private static string stripComposeComment (string text) {
-            bool inSingle = false;
-            bool inDouble = false;
-            for (int i = 0; i < text.length; i++) {
-                char ch = text[i];
-                if (ch == '\'' && !inDouble) {
-                    if (i + 1 < text.length && text[i + 1] == '\'') {
-                        i++;
-                        continue;
-                    }
-                    inSingle = !inSingle;
-                } else if (ch == '"' && !inSingle) {
-                    if (i > 0 && text[i - 1] == '\\') continue;
-                    inDouble = !inDouble;
-                } else if (ch == '#' && !inSingle && !inDouble) {
-                    if (i > 0 && (text[i - 1] == ' ' || text[i - 1] == '\t')) {
-                        return text.substring (0, i).strip ();
-                    }
-                }
-            }
-            return text.strip ();
-        }
-
-        private static string unquoteComposeScalar (string text) {
-            string trimmed = text.strip ();
-            if (trimmed.length >= 2) {
-                if ((trimmed[0] == '"' && trimmed[trimmed.length - 1] == '"') ||
-                    (trimmed[0] == '\'' && trimmed[trimmed.length - 1] == '\'')) {
-                    return trimmed.substring (1, trimmed.length - 2);
-                }
-            }
-            return trimmed;
-        }
-
-        /*
-         * Expands $VAR, ${VAR}, ${VAR:-default}, ${VAR-default},
-         * ${VAR:?err}, ${VAR?err}, ${VAR:+alt} and $$ from the app's
-         * .env values with the process environment as fallback.
-         */
-        private static string substituteComposeEnv (string text, HashTable<string, string> env) {
-            if (text == "" || text.index_of ("$") < 0) return text;
-            var output = new StringBuilder ();
-            int i = 0;
-            while (i < text.length) {
-                char ch = text[i];
-                if (ch != '$') {
-                    output.append_c (ch);
-                    i++;
-                    continue;
-                }
-                if (i + 1 < text.length && text[i + 1] == '$') {
-                    output.append_c ('$');
-                    i += 2;
-                    continue;
-                }
-                if (i + 1 < text.length && text[i + 1] == '{') {
-                    int end = text.index_of ("}", i + 2);
-                    if (end < 0) {
-                        output.append_c (ch);
-                        i++;
-                        continue;
-                    }
-                    string inner = text.substring (i + 2, end - (i + 2));
-                    int vn = 0;
-                    while (vn < inner.length) {
-                        char c = inner[vn];
-                        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
-                            (c >= '0' && c <= '9') || c == '_') {
-                            vn++;
-                        } else {
-                            break;
-                        }
-                    }
-                    string varName = inner.substring (0, vn);
-                    string rest = vn < inner.length ? inner.substring (vn) : "";
-                    string? stored = null;
-                    if (env.contains (varName)) stored = env.lookup (varName);
-                    else stored = Environment.get_variable (varName);
-                    string currentValue = stored ?? "";
-                    string replacement = currentValue;
-                    if (rest.has_prefix (":-")) {
-                        string dflt = rest.substring (2);
-                        if (replacement == "") {
-                            replacement = ComposeDeck.substituteComposeEnv (dflt, env);
-                        }
-                    } else if (rest.has_prefix ("-")) {
-                        string dflt = rest.substring (1);
-                        if (stored == null) {
-                            replacement = ComposeDeck.substituteComposeEnv (dflt, env);
-                        }
-                    } else if (rest.has_prefix (":+") || rest.has_prefix ("+")) {
-                        int plus = rest.index_of ("+");
-                        string alt = plus >= 0 ? rest.substring (plus + 1) : "";
-                        bool useColon = rest.has_prefix (":");
-                        bool isSet = stored != null;
-                        bool nonEmpty = currentValue != "";
-                        if ((useColon && nonEmpty) || (!useColon && isSet)) {
-                            replacement = ComposeDeck.substituteComposeEnv (alt, env);
-                        } else {
-                            replacement = "";
-                        }
-                    } else if (rest.has_prefix (":?") || rest.has_prefix ("?")) {
-                        // Ignore the error text; use the value or empty.
-                    }
-                    output.append (replacement);
-                    i = end + 1;
-                    continue;
-                } else {
-                    int j = i + 1;
-                    while (j < text.length) {
-                        char c = text[j];
-                        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
-                            (c >= '0' && c <= '9') || c == '_') {
-                            j++;
-                        } else {
-                            break;
-                        }
-                    }
-                    if (j == i + 1) {
-                        output.append_c (ch);
-                        i++;
-                        continue;
-                    }
-                    string varName = text.substring (i + 1, j - (i + 1));
-                    string? stored = null;
-                    if (env.contains (varName)) stored = env.lookup (varName);
-                    else stored = Environment.get_variable (varName);
-                    output.append (stored ?? "");
-                    i = j;
-                    continue;
-                }
-            }
-            return output.str;
-        }
-
-        /*
-         * One compose scalar with comment stripping, env expansion
-         * and quote removal.
-         */
-        private static string parseComposeScalar (string raw, HashTable<string, string> env) {
-            string noComment = ComposeDeck.stripComposeComment (raw);
-            string substituted = ComposeDeck.substituteComposeEnv (noComment, env);
-            return ComposeDeck.unquoteComposeScalar (substituted.strip ());
-        }
-
-        private static bool isLongPortKey (string key) {
-            return key == "target" || key == "published" || key == "host_ip" ||
-                key == "protocol" || key == "mode" || key == "app_protocol";
-        }
-
-        private static bool portExists (AppService service, AppPort port) {
-            foreach (var existing in service.ports) {
-                if (existing.publicPort == port.publicPort &&
-                    existing.privatePort == port.privatePort &&
-                    existing.protocol == port.protocol) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        /*
-         * Short-syntax port ("8080:80", "127.0.0.1:8080:80/tcp",
-         * "${PORT_WEB}:80", "80"). Ranges keep their first port; a
-         * non-numeric host (an IP in a two-part entry) means no
-         * published port. Null when the container port is unusable.
-         */
-        private static AppPort? parseShortPort (string raw, HashTable<string, string> env) {
-            string noComment = ComposeDeck.stripComposeComment (raw).strip ();
-            if (noComment == "") return null;
-            string substituted = ComposeDeck.substituteComposeEnv (noComment, env).strip ();
-            string text = ComposeDeck.unquoteComposeScalar (substituted.strip ());
-            if (text == "") return null;
-            string proto = "tcp";
-            int slash = text.last_index_of ("/");
-            if (slash >= 0) {
-                proto = text.substring (slash + 1).strip ().down ();
-                text = text.substring (0, slash).strip ();
-                if (proto == "") proto = "tcp";
-            }
-            string[] parts = text.split (":");
-            string hostPart = "";
-            string contPart = "";
-            if (parts.length == 1) {
-                contPart = parts[0].strip ();
-            } else if (parts.length == 2) {
-                hostPart = parts[0].strip ();
-                contPart = parts[1].strip ();
-            } else if (parts.length >= 3) {
-                hostPart = parts[parts.length - 2].strip ();
-                contPart = parts[parts.length - 1].strip ();
-            } else {
-                return null;
-            }
-            int dash = hostPart.index_of ("-");
-            if (dash >= 0) hostPart = hostPart.substring (0, dash).strip ();
-            dash = contPart.index_of ("-");
-            if (dash >= 0) contPart = contPart.substring (0, dash).strip ();
-            int priv = 0;
-            if (!int.try_parse (contPart, out priv)) return null;
-            int pub = 0;
-            if (hostPart != "") {
-                if (!int.try_parse (hostPart, out pub)) pub = 0;
-            }
-            if (priv <= 0 || priv > 65535) return null;
-            if (pub < 0 || pub > 65535) pub = 0;
-            return new AppPort (pub, priv, proto);
-        }
-
-        /*
-         * Long-syntax port ({target, published, protocol}) with env
-         * expansion. Null when the target is unusable.
-         */
-        private static AppPort? buildLongPort (HashTable<string, string> fields, HashTable<string, string> env) {
-            if (!fields.contains ("target")) return null;
-            string targetRaw = fields.lookup ("target");
-            string publishedRaw = fields.contains ("published") ? fields.lookup ("published") : "";
-            string protocolRaw = fields.contains ("protocol") ? fields.lookup ("protocol") : "tcp";
-            string targetText = ComposeDeck.unquoteComposeScalar (
-                ComposeDeck.substituteComposeEnv (
-                    ComposeDeck.stripComposeComment (targetRaw).strip (), env).strip ());
-            string publishedText = ComposeDeck.unquoteComposeScalar (
-                ComposeDeck.substituteComposeEnv (
-                    ComposeDeck.stripComposeComment (publishedRaw).strip (), env).strip ());
-            string proto = ComposeDeck.unquoteComposeScalar (
-                ComposeDeck.substituteComposeEnv (
-                    ComposeDeck.stripComposeComment (protocolRaw).strip (), env).strip ()).down ();
-            if (proto == "") proto = "tcp";
-            int priv = 0;
-            if (!int.try_parse (targetText.strip (), out priv)) return null;
-            int pub = 0;
-            if (publishedText != "") {
-                if (!int.try_parse (publishedText.strip (), out pub)) pub = 0;
-            }
-            if (priv <= 0 || priv > 65535) return null;
-            if (pub < 0 || pub > 65535) pub = 0;
-            return new AppPort (pub, priv, proto);
-        }
-
-        /*
-         * Fills image and ports for services the engine knows nothing
-         * about yet (and for stopped containers that publish nothing)
-         * from the compose files. Existing engine values are never
-         * overwritten; declared values only fill the gaps.
-         */
-        private static void enrichDeclaredServices (string appPath, GLib.List<AppService> services) {
-            if (services.length () == 0) return;
-            var byName = new HashTable<string, AppService> (str_hash, str_equal);
-            var livePorts = new HashTable<string, bool> (str_hash, str_equal);
+            // Containers whose service is no longer in the compose
+            // file are orphans; keep them visible until removed.
+            int orphanCount = 0;
             foreach (var svc in services) {
-                if (!byName.contains (svc.name)) byName.insert (svc.name, svc);
-                if (svc.ports.length () > 0) livePorts.insert (svc.name, true);
+                if (declared.length() == 0 || svc.containerName == "")
+                    continue;
+                if (declaredNames.contains (svc.name))
+                    continue;
+                svc.orphan = true;
+                orphanCount++;
             }
-            var env = ComposeDeck.composeEnvMap (appPath);
-            string? filePath = ComposeDeck.composeFilePath (appPath);
-            if (filePath == null) return;
-            foreach (var file in ComposeDeck.composeModelFiles (appPath, filePath)) {
-                ComposeDeck.parseComposeFileForEnrichment (file, env, byName, livePorts);
+
+            var existingNames = new HashTable<string, bool> (str_hash, str_equal);
+            foreach (var svc in services) existingNames.insert (svc.name, true);
+            foreach (var name in declared) {
+                if (!existingNames.contains (name)) {
+                    var missing = new AppService (name, false);
+                    missing.statusText = "Not created";
+                    services.append (missing);
+                }
             }
+
+            // Declared image and ports for services the engine
+            // knows nothing about yet, so a never-run app still
+            // shows checkable rows and shortcut actions.
+            ComposeYaml.enrichDeclaredServices (path, services);
+
+            int runningCount = 0;
+            foreach (var svc in services) {
+                if (svc.running) runningCount++;
+            }
+            bool anyRunning = runningCount > 0;
+            var app = new ComposeApp(entry, path, anyRunning);
+
+            // The live project label when anything runs, the file
+            // fallback for dormant apps.
+            string projectName = "";
+            foreach (var svc in services) {
+                if (svc.projectLabel != "") {
+                    projectName = svc.projectLabel;
+                    break;
+                }
+            }
+            if (projectName == "") projectName = ComposeYaml.composeProjectName (path);
+            app.projectName = projectName;
+            app.runningCount = runningCount;
+            app.serviceCount = (int) services.length();
+            app.orphanCount = orphanCount;
+            app.services = (owned) services;
+            app.services.sort ((a, b) => {
+                if (a.name < b.name) return -1;
+                if (a.name > b.name) return 1;
+                return 0;
+            });
+
+            // Reorder by compose file order; unknown services stay
+            // in the alphabetical fallback order.
+            if (declared.length() > 0) {
+                var ordered = new List<AppService> ();
+                var used = new HashTable<string, bool> (str_hash, str_equal);
+                foreach (var name in declared) {
+                    foreach (var svc in app.services) {
+                        if (svc.name == name && !used.contains (name)) {
+                            ordered.append (svc);
+                            used.insert (name, true);
+                            break;
+                        }
+                    }
+                }
+                foreach (var svc in app.services) {
+                    if (!used.contains (svc.name)) ordered.append (svc);
+                }
+                app.services = (owned) ordered;
+            }
+
+            ComposeDeck.refreshAppEnvironment (app);
+            return app;
         }
 
-        /*
-         * Reads one compose file's image:, build: and ports: for the
-         * services in byName. Best-effort YAML: indentation decides
-         * structure, quotes and ${VAR} are resolved, long-syntax ports
-         * are collected across their indented continuation lines.
-         * Services in livePorts already publish from the engine, so
-         * declared ports never mix with live ones.
-         */
-        private static void parseComposeFileForEnrichment (string file, HashTable<string, string> env, HashTable<string, AppService> byName, HashTable<string, bool> livePorts) {
-            string? text = Logic.FileUtil.readText (file);
-            if (text == null) return;
-            {
-                bool inServices = false;
-                int serviceIndent = -1;
-                string? current = null;
-                bool inPorts = false;
-                int portsIndent = -1;
-                bool inBuild = false;
-                int buildIndent = -1;
-                string buildContext = "";
-                HashTable<string, string>? pendingLong = null;
-                int pendingIndent = -1;
 
-                foreach (var line in text.split ("\n")) {
-                    string trimmed = line.strip ();
-                    if (trimmed == "" || trimmed.has_prefix ("#")) continue;
-                    int indent = 0;
-                    while (indent < line.length && line[indent] == ' ') indent++;
 
-                    if (!inServices) {
-                        if (indent == 0) {
-                            int marker = line.index_of (":");
-                            if (marker >= 0 && line.substring (0, marker).strip () == "services") {
-                                inServices = true;
-                            }
-                        }
-                        continue;
-                    }
-                    if (indent == 0) {
-                        if (pendingLong != null && current != null) {
-                            var flushed = byName.lookup (current);
-                            if (flushed != null) {
-                                var built = ComposeDeck.buildLongPort (pendingLong, env);
-                                if (built != null && current != null && !livePorts.contains (current) && !ComposeDeck.portExists (flushed, built)) {
-                                    flushed.ports.append (built);
-                                }
-                            }
-                            pendingLong = null;
-                        }
-                        if (current != null && buildContext != "") {
-                            var flushed = byName.lookup (current);
-                            if (flushed != null && flushed.image == "") {
-                                flushed.image = "build: " + buildContext;
-                            }
-                        }
-                        break;
-                    }
-                    if (serviceIndent < 0) {
-                        int colon = trimmed.index_of (":");
-                        if (indent > 0 && colon > 0) {
-                            string name = ComposeDeck.unquoteComposeScalar (
-                                ComposeDeck.stripComposeComment (trimmed.substring (0, colon).strip ()));
-                            if (name != "" && !name.contains (" ") && !name.contains ("\t")) {
-                                serviceIndent = indent;
-                                current = name;
-                                inPorts = false;
-                                inBuild = false;
-                                buildContext = "";
-                                pendingLong = null;
-                            }
-                        }
-                        continue;
-                    }
-                    if (indent == serviceIndent) {
-                        int colon = trimmed.index_of (":");
-                        if (colon > 0) {
-                            if (pendingLong != null && current != null) {
-                                var flushed = byName.lookup (current);
-                                if (flushed != null) {
-                                    var built = ComposeDeck.buildLongPort (pendingLong, env);
-                                    if (built != null && current != null && !livePorts.contains (current) && !ComposeDeck.portExists (flushed, built)) {
-                                        flushed.ports.append (built);
-                                    }
-                                }
-                                pendingLong = null;
-                            }
-                            if (current != null && buildContext != "") {
-                                var flushed = byName.lookup (current);
-                                if (flushed != null && flushed.image == "") {
-                                    flushed.image = "build: " + buildContext;
-                                }
-                            }
-                            string name = ComposeDeck.unquoteComposeScalar (
-                                ComposeDeck.stripComposeComment (trimmed.substring (0, colon).strip ()));
-                            if (name != "") {
-                                current = name;
-                                inPorts = false;
-                                inBuild = false;
-                                buildContext = "";
-                                pendingLong = null;
-                            }
-                        }
-                        continue;
-                    }
-                    if (current == null || indent <= serviceIndent) continue;
-
-                    if (inBuild) {
-                        if (indent <= buildIndent) {
-                            inBuild = false;
-                        } else {
-                            if (!trimmed.has_prefix ("-")) {
-                                int marker = trimmed.index_of (":");
-                                if (marker > 0) {
-                                    string buildKey = trimmed.substring (0, marker).strip ();
-                                    string buildValRaw = trimmed.substring (marker + 1);
-                                    if (buildKey == "context") {
-                                        string buildVal = ComposeDeck.parseComposeScalar (buildValRaw, env);
-                                        if (buildVal != "") buildContext = buildVal;
-                                    }
-                                }
-                            }
-                            continue;
-                        }
-                    }
-
-                    if (inPorts) {
-                        if (indent <= portsIndent) {
-                            if (pendingLong != null && current != null) {
-                                var flushed = byName.lookup (current);
-                                if (flushed != null) {
-                                    var built = ComposeDeck.buildLongPort (pendingLong, env);
-                                    if (built != null && current != null && !livePorts.contains (current) && !ComposeDeck.portExists (flushed, built)) {
-                                        flushed.ports.append (built);
-                                    }
-                                }
-                                pendingLong = null;
-                            }
-                            inPorts = false;
-                        } else {
-                            if (trimmed.has_prefix ("-")) {
-                                if (pendingLong != null && current != null) {
-                                    var flushed = byName.lookup (current);
-                                    if (flushed != null) {
-                                        var built = ComposeDeck.buildLongPort (pendingLong, env);
-                                        if (built != null && current != null && !livePorts.contains (current) && !ComposeDeck.portExists (flushed, built)) {
-                                            flushed.ports.append (built);
-                                        }
-                                    }
-                                    pendingLong = null;
-                                }
-                                string itemRaw = ComposeDeck.stripComposeComment (trimmed.substring (1).strip ());
-                                if (itemRaw == "") {
-                                    pendingLong = new HashTable<string, string> (str_hash, str_equal);
-                                    pendingIndent = indent;
-                                } else {
-                                    int marker = itemRaw.index_of (":");
-                                    string itemKey = marker >= 0 ? itemRaw.substring (0, marker).strip () : "";
-                                    if (marker > 0 && ComposeDeck.isLongPortKey (itemKey)) {
-                                        pendingLong = new HashTable<string, string> (str_hash, str_equal);
-                                        pendingIndent = indent;
-                                        string itemVal = itemRaw.substring (marker + 1);
-                                        pendingLong.insert (itemKey, ComposeDeck.stripComposeComment (itemVal).strip ());
-                                    } else {
-                                        var target = byName.lookup (current);
-                                        if (target != null) {
-                                            var parsed = ComposeDeck.parseShortPort (itemRaw, env);
-                                            if (parsed != null && current != null && !livePorts.contains (current) && !ComposeDeck.portExists (target, parsed)) {
-                                                target.ports.append (parsed);
-                                            }
-                                        }
-                                    }
-                                }
-                                continue;
-                            } else {
-                                if (pendingLong != null && indent > pendingIndent) {
-                                    int marker = trimmed.index_of (":");
-                                    if (marker > 0) {
-                                        string contKey = trimmed.substring (0, marker).strip ();
-                                        string contVal = trimmed.substring (marker + 1);
-                                        pendingLong.insert (contKey, ComposeDeck.stripComposeComment (contVal).strip ());
-                                    }
-                                }
-                                continue;
-                            }
-                        }
-                    }
-
-                    if (trimmed.has_prefix ("-")) continue;
-                    int propColon = trimmed.index_of (":");
-                    if (propColon <= 0) continue;
-                    string propKey = trimmed.substring (0, propColon).strip ();
-                    string propValRaw = trimmed.substring (propColon + 1);
-                    if (propKey == "image") {
-                        var target = byName.lookup (current);
-                        if (target != null && target.image == "") {
-                            string parsed = ComposeDeck.parseComposeScalar (propValRaw, env);
-                            if (parsed != "") target.image = parsed;
-                        }
-                    } else if (propKey == "build") {
-                        string probe = ComposeDeck.stripComposeComment (propValRaw).strip ();
-                        if (probe != "") {
-                            string parsed = ComposeDeck.parseComposeScalar (propValRaw, env);
-                            if (parsed != "") buildContext = parsed;
-                            inBuild = false;
-                        } else {
-                            inBuild = true;
-                            buildIndent = indent;
-                            buildContext = "";
-                        }
-                    } else if (propKey == "ports") {
-                        string inline = ComposeDeck.stripComposeComment (propValRaw).strip ();
-                        if (inline != "") {
-                            string inner = inline;
-                            if (inner.has_prefix ("[") && inner.has_suffix ("]")) {
-                                inner = inner.substring (1, inner.length - 2);
-                            }
-                            foreach (var part in inner.split (",")) {
-                                string candidate = part.strip ();
-                                if (candidate == "") continue;
-                                var target = byName.lookup (current);
-                                if (target == null) continue;
-                                var parsed = ComposeDeck.parseShortPort (candidate, env);
-                                if (parsed != null && current != null && !livePorts.contains (current) && !ComposeDeck.portExists (target, parsed)) {
-                                    target.ports.append (parsed);
-                                }
-                            }
-                            inPorts = false;
-                        } else {
-                            inPorts = true;
-                            portsIndent = indent;
-                            pendingLong = null;
-                        }
-                    }
-                }
-
-                if (pendingLong != null && current != null) {
-                    var flushed = byName.lookup (current);
-                    if (flushed != null) {
-                        var built = ComposeDeck.buildLongPort (pendingLong, env);
-                        if (built != null && current != null && !livePorts.contains (current) && !ComposeDeck.portExists (flushed, built)) {
-                            flushed.ports.append (built);
-                        }
-                    }
-                }
-                if (current != null && buildContext != "") {
-                    var flushed = byName.lookup (current);
-                    if (flushed != null && flushed.image == "") {
-                        flushed.image = "build: " + buildContext;
-                    }
-                }
-            }
-        }
 
 
         /*
@@ -890,7 +246,7 @@ namespace Logic {
          * scanned; Docker never sees it.
          */
         public static string? composeOverrideStdin (string path) {
-            var names = ComposeDeck.scanServiceNames (path);
+            var names = ComposeYaml.scanServiceNames (path);
             if (names.length () == 0) return null;
             var text = new StringBuilder ("services:\n");
             foreach (var name in names) {
@@ -924,7 +280,7 @@ namespace Logic {
          */
         private static GLib.List<AppService> selectAppContainers (GLib.List<AppService> all, string path) {
             var mine = new GLib.List<AppService> ();
-            string? filePath = ComposeDeck.composeFilePath (path);
+            string? filePath = ComposeYaml.composeFilePath (path);
             if (filePath == null) return mine;
             foreach (var svc in all) {
                 if (ComposeDeck.originMatches (svc, path, filePath)) mine.append (svc);
@@ -932,540 +288,7 @@ namespace Logic {
             return mine;
         }
 
-        /*
-         * The files the engines merge into one model for this app: the
-         * main compose file plus everything its top-level `include:`
-         * names. Relative paths resolve against the app directory,
-         * matching compose itself.
-         */
-        private static GLib.List<string> composeModelFiles (string path, string filePath) {
-            var files = new GLib.List<string> ();
-            files.append (filePath);
-            string? modelText = Logic.FileUtil.readText (filePath);
-            if (modelText != null) {
-                bool inInclude = false;
-                foreach (var line in modelText.split ("\n")) {
-                    if (line.length == 0) continue;
-                    if (line[0] != ' ' && line[0] != '\t') {
-                        inInclude = (line == "include:");
-                        continue;
-                    }
-                    if (!inInclude) continue;
-                    string trimmed = line.strip ();
-                    if (!trimmed.has_prefix ("-")) continue;
-                    string item = trimmed.substring (1).strip ();
-                    if (item.has_prefix ("path:")) {
-                        item = item.substring (5).strip ();
-                    }
-                    int comment = item.index_of (" #");
-                    if (comment >= 0) item = item.substring (0, comment).strip ();
-                    if (item.length >= 2 && item.has_prefix ("\"") && item.has_suffix ("\"")) {
-                        item = item.substring (1, item.length - 2);
-                    } else if (item.length >= 2 && item.has_prefix ("'") && item.has_suffix ("'")) {
-                        item = item.substring (1, item.length - 2);
-                    }
-                    if (item == "") continue;
-                    if (item.has_prefix ("/")) {
-                        files.append (item);
-                    } else {
-                        files.append (path + "/" + item);
-                    }
-                }
-            }
-            return files;
-        }
 
-        /*
-         * Produces the filename-safe part of a published shortcut name.
-         */
-        public static string shortcutSlug (string value) {
-            string lower = value.down();
-            var safe = new StringBuilder();
-            for (int i = 0; i < lower.length; i++) {
-                char ch = lower[i];
-                if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '.') {
-                    safe.append_c(ch);
-                } else {
-                    safe.append_c('-');
-                }
-            }
-            return safe.str;
-        }
-
-        /*
-         * The basename of the managed shortcut file for one app and port.
-         */
-        public static string portShortcutFileName (string appName, uint port) {
-            return "composedeck-%s-%u.desktop".printf(ComposeDeck.shortcutSlug(appName), port);
-        }
-
-        /*
-         * A bundled icon to prefill the shortcut dialog: well-known
-         * filenames inside the app folder, most specific first —
-         * icon-<service>-<port>, then icon-<service>, then plain
-         * icon, each preferring SVG over PNG. The container port is
-         * the stable number the app author knows, so the match
-         * survives host-port reallocation.
-         */
-        public static string probeAppIcon (string appPath, string service, int containerPort) {
-            string[] candidates;
-            if (service != "" && containerPort > 0) {
-                candidates = {
-                    "icon-%s-%d.svg".printf (service, containerPort),
-                    "icon-%s-%d.png".printf (service, containerPort),
-                    "icon-%s.svg".printf (service),
-                    "icon-%s.png".printf (service),
-                    "icon.svg",
-                    "icon.png"
-                };
-            } else if (service != "") {
-                candidates = {
-                    "icon-%s.svg".printf (service),
-                    "icon-%s.png".printf (service),
-                    "icon.svg",
-                    "icon.png"
-                };
-            } else {
-                candidates = { "icon.svg", "icon.png" };
-            }
-            foreach (var file in candidates) {
-                string candidate = appPath + "/" + file;
-                if (File.new_for_path (candidate).query_exists ()) {
-                    return candidate;
-                }
-            }
-            return "";
-        }
-
-        private static bool isPortText (string text) {
-            if (text == "") return false;
-            for (int i = 0; i < text.length; i++) {
-                if (text[i] < '0' || text[i] > '9') return false;
-            }
-            return true;
-        }
-
-        /*
-         * Returns every shortcut ComposeDeck published for an app. The
-         * managed files are named composedeck-<app>-<port>.desktop.
-         */
-        public static GLib.List<AppShortcut> listAppShortcuts (ComposeApp app) {
-            var result = new GLib.List<AppShortcut>();
-            string dirPath = Environment.get_home_dir() + "/.local/share/applications";
-            string prefix = "composedeck-" + ComposeDeck.shortcutSlug(app.name) + "-";
-
-            try {
-                var handle = Dir.open(dirPath);
-                string? entry;
-                while ((entry = handle.read_name()) != null) {
-                    if (!entry.has_prefix(prefix) || !entry.has_suffix(".desktop")) continue;
-                    string portText = entry.substring(prefix.length, entry.length - prefix.length - 8);
-                    if (!ComposeDeck.isPortText(portText)) continue;
-
-                    uint port = uint.parse(portText);
-                    var shortcut = AppShortcut.load(dirPath + "/" + entry, port);
-                    if (shortcut != null) {
-                        result.append(shortcut);
-                    }
-                }
-            } catch (Error e) {
-                // The applications folder may not exist yet.
-            }
-
-            result.sort((a, b) => {
-                if (a.port != b.port) return (int) a.port - (int) b.port;
-                return strcmp(a.name, b.name);
-            });
-            return result;
-        }
-
-        /*
-         * Builds a managed shortcut entry that opens the URL in app mode.
-         */
-        public static string buildOwnBrowserShortcut (WebAppBrowser browser, string name, string icon, string url, string fileBase) {
-            string safeName = name.replace ("\n", " ").replace ("\r", " ");
-            string safeUrl = url.replace ("\"", "%22").replace ("\n", "");
-            string safeIcon = icon.replace ("\n", " ").replace ("\r", " ");
-
-            string execLine;
-            string wmClass = "";
-            if (browser.profileMode) {
-                execLine = browser.buildExec (safeUrl, fileBase);
-                wmClass = browser.profilePrefix + GLib.Checksum.compute_for_string (GLib.ChecksumType.SHA1, safeName);
-            } else {
-                execLine = browser.buildExec (safeUrl, "");
-            }
-
-            string content = "[Desktop Entry]\n" +
-                "Version=1.0\n" +
-                "Type=Application\n" +
-                "Name=%s\n".printf (safeName) +
-                "Comment=Open %s\n".printf (safeName) +
-                "Exec=%s\n".printf (execLine) +
-                "Icon=%s\n".printf (safeIcon) +
-                "Terminal=false\n" +
-                "Categories=Network;\n" +
-                "X-ComposeDeck-OpenInOwnBrowser=true\n";
-            if (wmClass != "") {
-                content += "StartupWMClass=%s\n".printf (wmClass);
-            }
-            return content;
-        }
-
-        /*
-         * Directories that may contain GNOME Web app profiles.
-         */
-        private static string[] profileBases () {
-            string home = Environment.get_home_dir ();
-            return {
-                home + "/.local/share",
-                home + "/.cache",
-                home + "/.config",
-                home + "/.var/app/org.gnome.Epiphany/data",
-                home + "/.var/app/org.gnome.Epiphany/cache",
-                home + "/.var/app/org.gnome.Epiphany/config",
-                home + "/.var/app/org.gnome.Ephemeral/data",
-                home + "/.var/app/org.gnome.Ephemeral/cache",
-                home + "/.var/app/org.gnome.Ephemeral/config"
-            };
-        }
-
-        /*
-         * Builds the legacy app/port segment used by the old portal layout.
-         */
-        public static string legacySegment (string appName, uint port) {
-            string lower = appName.down ();
-            var safe = new StringBuilder ();
-            for (int i = 0; i < lower.length; i++) {
-                char ch = lower[i];
-                if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) {
-                    safe.append_c (ch);
-                } else {
-                    safe.append_c ('_');
-                }
-            }
-            return safe.str + "_" + port.to_string ();
-        }
-
-        private static void deleteRecursively (File file) {
-            try {
-                if (file.query_file_type (GLib.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, null) != GLib.FileType.DIRECTORY) {
-                    file.delete (null);
-                    return;
-                }
-                var enumerator = file.enumerate_children (
-                    "standard::name,standard::type",
-                    GLib.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, null);
-                GLib.FileInfo? info;
-                while ((info = enumerator.next_file (null)) != null) {
-                    var child = file.get_child (info.get_name ());
-                    if (info.get_file_type () == GLib.FileType.DIRECTORY) {
-                        ComposeDeck.deleteRecursively (child);
-                    } else {
-                        try {
-                            child.delete (null);
-                        } catch (Error e) {
-                            // Ignore individual files.
-                        }
-                    }
-                }
-                enumerator.close (null);
-                file.delete (null);
-            } catch (Error e) {
-                // Ignore.
-            }
-        }
-
-        /*
-         * Removes legacy portal files and profiles for one app/port.
-         */
-        public static void cleanupLegacyPortalEntriesFor (string segment) {
-            string home = Environment.get_home_dir ();
-            string[] dirs = {
-                home + "/.local/share/applications",
-                home + "/.local/share/xdg-desktop-portal/applications"
-            };
-            string[] prefixes = {
-                "org.gnome.Epiphany.WebApp_",
-                "org.gnome.Ephemeral.WebApp_"
-            };
-
-            foreach (var dirPath in dirs) {
-                foreach (var prefix in prefixes) {
-                    var file = File.new_for_path (dirPath + "/" + prefix + "composedeck_" + segment + ".desktop");
-                    if (!file.query_exists ()) continue;
-                    try {
-                        file.delete (null);
-                    } catch (Error e) {
-                        // Ignore.
-                    }
-                }
-            }
-
-            foreach (var baseDir in ComposeDeck.profileBases ()) {
-                foreach (var prefix in prefixes) {
-                    var profile = File.new_for_path (baseDir + "/" + prefix + "composedeck_" + segment);
-                    if (profile.query_exists ()) {
-                        ComposeDeck.deleteRecursively (profile);
-                    }
-                }
-            }
-        }
-
-        /*
-         * Whether any managed shortcut already uses this display name.
-         * Names stay free-form, but sharing one also shares the GNOME
-         * Web profile behind it.
-         */
-        public static bool shortcutNameUsed (string name, string excludePath) {
-            if (name == "") return false;
-            string dirPath = Environment.get_home_dir () + "/.local/share/applications";
-            try {
-                var handle = Dir.open (dirPath);
-                string? entry;
-                while ((entry = handle.read_name ()) != null) {
-                    if (!entry.has_prefix ("composedeck-") || !entry.has_suffix (".desktop")) continue;
-                    string path = dirPath + "/" + entry;
-                    if (path == excludePath) continue;
-                    string? rawText = Logic.FileUtil.readText (path);
-                    if (rawText == null) continue;
-                    foreach (var line in rawText.split ("\n")) {
-                        if (line.has_prefix ("Name=") && line.substring (5).strip () == name) {
-                            return true;
-                        }
-                    }
-                }
-            } catch (Error e) {
-                // Treat as unused.
-            }
-            return false;
-        }
-
-        /*
-         * Whether another managed shortcut still uses the same web app name.
-         */
-        public static bool webAppProfileShared (string name, string excludePath) {
-            if (name == "") return false;
-            string dirPath = Environment.get_home_dir () + "/.local/share/applications";
-            try {
-                var handle = Dir.open (dirPath);
-                string? entry;
-                while ((entry = handle.read_name ()) != null) {
-                    if (!entry.has_prefix ("composedeck-") || !entry.has_suffix (".desktop")) continue;
-                    string path = dirPath + "/" + entry;
-                    if (path == excludePath) continue;
-                    string? rawText = Logic.FileUtil.readText (path);
-                    if (rawText == null) continue;
-                    string other = rawText;
-                    if (!other.contains ("X-ComposeDeck-OpenInOwnBrowser=true")) continue;
-                    if (!other.contains ("--application-mode")) continue;
-                    foreach (var line in other.split ("\n")) {
-                        if (line.has_prefix ("Name=") && line.substring (5).strip () == name) {
-                            return true;
-                        }
-                    }
-                }
-            } catch (Error e) {
-                // Treat as not shared.
-            }
-            return false;
-        }
-
-        /*
-         * Removes the GNOME Web profile for a shortcut name.
-         */
-        public static void cleanupWebAppProfile (string name) {
-            if (name == "") return;
-            string hash = GLib.Checksum.compute_for_string (GLib.ChecksumType.SHA1, name);
-            string[] prefixes = {
-                "org.gnome.Epiphany.WebApp_",
-                "org.gnome.Ephemeral.WebApp_"
-            };
-            foreach (var baseDir in ComposeDeck.profileBases ()) {
-                foreach (var prefix in prefixes) {
-                    var profile = File.new_for_path (baseDir + "/" + prefix + hash);
-                    if (profile.query_exists ()) {
-                        ComposeDeck.deleteRecursively (profile);
-                    }
-                }
-            }
-        }
-
-        /*
-         * Removes desktop entries left by the old GNOME Web portal layout.
-         */
-        public static void cleanupLegacyPortalEntries () {
-            string home = Environment.get_home_dir ();
-            string[] dirs = {
-                home + "/.local/share/applications",
-                home + "/.local/share/xdg-desktop-portal/applications"
-            };
-            string[] prefixes = {
-                "org.gnome.Epiphany.WebApp_composedeck_",
-                "org.gnome.Ephemeral.WebApp_composedeck_"
-            };
-
-            foreach (var dirPath in dirs) {
-                try {
-                    var handle = Dir.open (dirPath);
-                    string? entry;
-                    while ((entry = handle.read_name ()) != null) {
-                        bool match = false;
-                        foreach (var prefix in prefixes) {
-                            if (entry.has_prefix (prefix)) {
-                                match = true;
-                                break;
-                            }
-                        }
-                        if (!match) continue;
-                        try {
-                            File.new_for_path (dirPath + "/" + entry).delete (null);
-                        } catch (Error e) {
-                            // Ignore individual failures.
-                        }
-                    }
-                } catch (Error e) {
-                    // Directory may not exist.
-                }
-            }
-
-            foreach (var baseDir in ComposeDeck.profileBases ()) {
-                try {
-                    var handle = Dir.open (baseDir);
-                    string? entry;
-                    while ((entry = handle.read_name ()) != null) {
-                        bool match = false;
-                        foreach (var prefix in prefixes) {
-                            if (entry.has_prefix (prefix)) {
-                                match = true;
-                                break;
-                            }
-                        }
-                        if (match) {
-                            ComposeDeck.deleteRecursively (File.new_for_path (baseDir + "/" + entry));
-                        }
-                    }
-                } catch (Error e) {
-                    // Directory may not exist.
-                }
-            }
-        }
-
-        /*
-         * Moves GNOME Web profile data when a shortcut's name changes.
-         */
-        public static void moveWebAppProfile (string oldName, string newName) {
-            if (oldName == "" || newName == "" || oldName == newName) return;
-
-            string oldHash = GLib.Checksum.compute_for_string (GLib.ChecksumType.SHA1, oldName);
-            string newHash = GLib.Checksum.compute_for_string (GLib.ChecksumType.SHA1, newName);
-            string[] prefixes = {
-                "org.gnome.Epiphany.WebApp_",
-                "org.gnome.Ephemeral.WebApp_"
-            };
-            foreach (var baseDir in ComposeDeck.profileBases ()) {
-                foreach (var prefix in prefixes) {
-                    var oldProfile = File.new_for_path (baseDir + "/" + prefix + oldHash);
-                    var newProfile = File.new_for_path (baseDir + "/" + prefix + newHash);
-                    if (!oldProfile.query_exists () || newProfile.query_exists ()) continue;
-                    try {
-                        oldProfile.move (newProfile, GLib.FileCopyFlags.NONE, null, null);
-                    } catch (Error e) {
-                        // Leave the old profile in place.
-                    }
-                }
-            }
-        }
-
-        /*
-         * Extracts the last quoted URL from a desktop Exec line.
-         */
-        public static string extractExecUrl (string line) {
-            string last = "";
-            int pos = 0;
-            while (true) {
-                int q1 = line.index_of ("\"", pos);
-                if (q1 < 0) break;
-                int q2 = line.index_of ("\"", q1 + 1);
-                if (q2 < 0) break;
-                last = line.substring (q1 + 1, q2 - q1 - 1);
-                pos = q2 + 1;
-            }
-            int http = last.index_of ("http://");
-            if (http < 0) http = last.index_of ("https://");
-            if (http > 0) last = last.substring (http);
-            return last;
-        }
-
-        /*
-         * Rewrites all ComposeDeck-managed shortcuts that open in app mode
-         * so they use the currently selected browser.
-         */
-        public static int rewriteAppShortcuts () {
-            var state = ComposeDeck.state;
-            var browser = WebAppBrowser.resolve (state.webAppBrowser);
-            if (browser == null) {
-                state.actionError = "No app-mode browser is available for the existing shortcuts.";
-                state.changed ();
-                return 0;
-            }
-
-            ComposeDeck.cleanupLegacyPortalEntries ();
-            string dirPath = Environment.get_home_dir () + "/.local/share/applications";
-            int updated = 0;
-
-            try {
-                var handle = Dir.open (dirPath);
-                string? entry;
-                while ((entry = handle.read_name ()) != null) {
-                    if (!entry.has_prefix ("composedeck-") || !entry.has_suffix (".desktop")) continue;
-                    string path = dirPath + "/" + entry;
-
-                    string? rawText = Logic.FileUtil.readText (path);
-                    if (rawText == null) continue;
-                    string content = rawText;
-                    if (!content.contains ("X-ComposeDeck-OpenInOwnBrowser=true")) continue;
-
-                    string name = "";
-                    string icon = "";
-                    string url = "";
-                    foreach (var line in content.split ("\n")) {
-                        if (line.has_prefix ("Name=")) {
-                            name = line.substring (5).strip ();
-                        } else if (line.has_prefix ("Icon=")) {
-                            icon = line.substring (5).strip ();
-                        } else if (line.has_prefix ("Exec=")) {
-                            url = ComposeDeck.extractExecUrl (line);
-                        }
-                    }
-                    if (url == "") continue;
-                    if (name == "") name = entry.substring (0, entry.length - 8);
-
-                    string fileBase = entry.substring (0, entry.length - 8);
-                    string newContent = ComposeDeck.buildOwnBrowserShortcut (browser, name, icon, url, fileBase);
-                    if (newContent == content) continue;
-
-                    string? writeError = null;
-                    if (Logic.FileUtil.writeText (path, newContent, out writeError)) {
-                        if (!browser.profileMode && content.contains ("--application-mode") && name != ""
-                            && !ComposeDeck.webAppProfileShared (name, path)) {
-                            ComposeDeck.cleanupWebAppProfile (name);
-                        }
-                        updated++;
-                    }
-                }
-            } catch (Error e) {
-                state.actionError = "Could not update the existing shortcuts.";
-                state.changed ();
-                return 0;
-            }
-
-            if (updated > 0) {
-                state.actionSuccess = "Updated %d shortcut%s.".printf (updated, updated == 1 ? "" : "s");
-                state.changed ();
-            }
-            return updated;
-        }
 
         /*
          * Applies a completed discovery on the GTK main thread. Apps whose
@@ -1633,18 +456,24 @@ namespace Logic {
         }
 
         /*
+         * Joins names for single-line toasts and summaries.
+         */
+        private static string joinNames (List<string> names, string separator = ", ") {
+            var text = new StringBuilder ();
+            foreach (var name in names) {
+                if (text.len > 0) text.append (separator);
+                text.append (name);
+            }
+            return text.str;
+        }
+
+        /*
          * Builds a single-line toast message for the services whose action
          * failed, or returns null when every action succeeded.
          */
         private static string? formatFailures (string verb, List<string> failed) {
             if (failed.length() == 0) return null;
-
-            var names = new StringBuilder ();
-            foreach (var name in failed) {
-                if (names.len > 0) names.append(", ");
-                names.append(name);
-            }
-            return "Failed to %s: %s".printf (verb, names.str);
+            return "Failed to %s: %s".printf (verb, ComposeDeck.joinNames (failed));
         }
 
         /*
@@ -1657,10 +486,63 @@ namespace Logic {
             return "%s: %s".printf (message, detail);
         }
 
+        /*
+         * Whether any declared service still needs creating: no
+         * services at all, or any service without a container.
+         */
+        private static bool hasMissingContainers (ComposeApp app) {
+            if (app.services.length () == 0) return true;
+            foreach (var service in app.services) {
+                if (service.containerName == "") return true;
+            }
+            return false;
+        }
+
+        private delegate bool ContainerAction (string containerName, out string? detail);
+
+        /*
+         * Runs one container API call over matching services with uniform
+         * logging: a start line, a done line, or a failed line naming the
+         * engine's detail. onlyRunning/onlyStopped select the subset;
+         * both false covers every service. scope names the app in bulk
+         * logs; single-app logs leave it empty. Bulk runners pass
+         * logDone/logFailed as false to keep their terse
+         * start-lines-only shape.
+         */
+        private static void runOnServices (ComposeApp app, bool onlyRunning, bool onlyStopped, string verbGerund, string verbPast, string verbBase, ContainerAction action, List<string> failed, ref string? firstDetail, ref bool changed, string scope = "", bool logDone = true, bool logFailed = true) {
+            string where = scope != "" ? " (%s)".printf (scope) : "";
+            foreach (var service in app.services) {
+                if (onlyRunning && !service.running) continue;
+                if (onlyStopped && service.running) continue;
+                ComposeDeck.pushLog ("%s %s%s…".printf (verbGerund, service.name, where));
+                string? detail = null;
+                if (action (service.containerName, out detail)) {
+                    changed = true;
+                    if (logDone) ComposeDeck.pushLog ("%s %s.".printf (verbPast, service.name));
+                } else {
+                    failed.append (service.name);
+                    if (firstDetail == null) firstDetail = detail;
+                    if (logFailed) ComposeDeck.pushLog ("Failed to %s %s%s".printf (
+                        verbBase, service.name, detail != null ? ": %s".printf (detail) : ""));
+                }
+            }
+        }
+
+        /*
+         * Brings up an app whose containers are missing via compose,
+         * logging the given start line. Records the app on failure and
+         * reports whether anything changed.
+         */
+        private static bool composeUpMissing (ComposeApp app, string startLog, ComposeService.LogLineFunc? logger, List<string> failed, out string? detail) {
+            ComposeDeck.pushLog (startLog);
+            bool changed = ComposeService.composeUp (app.path, out detail, logger);
+            if (!changed) failed.append (app.name);
+            return changed;
+        }
+
         public static void startApp (ComposeApp app) {
             if (ComposeDeck.state.actionInProgress) return;
             string appName = app.name;
-            string appPath = app.path;
             ComposeDeck.beginAppAction ("Starting %s…".printf (appName), appName);
 
             int64 startedAt = GLib.get_monotonic_time();
@@ -1669,36 +551,14 @@ namespace Logic {
                 bool changed = false;
                 var logger = ComposeDeck.makeLogger ();
 
-                bool hasMissing = app.services.length () == 0;
-                foreach (var service in app.services) {
-                    if (service.containerName == "") {
-                        hasMissing = true;
-                        break;
-                    }
-                }
+                bool hasMissing = ComposeDeck.hasMissingContainers (app);
 
                 string? composeDetail = null;
                 string? apiDetail = null;
                 if (hasMissing) {
-                    ComposeDeck.pushLog ("Starting %s via compose…".printf (appName));
-                    changed = ComposeService.composeUp (appPath, out composeDetail, logger);
-                    if (!changed) failed.append (appName);
+                    changed = ComposeDeck.composeUpMissing (app, "Starting %s via compose…".printf (appName), logger, failed, out composeDetail);
                 } else {
-                    foreach (var service in app.services) {
-                        if (!service.running) {
-                            ComposeDeck.pushLog ("Starting %s…".printf (service.name));
-                            string? detail = null;
-                            if (ComposeService.startContainer (service.containerName, out detail)) {
-                                changed = true;
-                                ComposeDeck.pushLog ("Started %s.".printf (service.name));
-                            } else {
-                                failed.append (service.name);
-                                if (apiDetail == null) apiDetail = detail;
-                                ComposeDeck.pushLog ("Failed to start %s%s".printf (
-                                    service.name, detail != null ? ": %s".printf (detail) : ""));
-                            }
-                        }
-                    }
+                    ComposeDeck.runOnServices (app, false, true, "Starting", "Started", "start", ComposeService.startContainer, failed, ref apiDetail, ref changed);
                 }
 
                 string? success = changed ? "Started %s".printf (appName) : null;
@@ -1723,21 +583,7 @@ namespace Logic {
                 var failed = new List<string> ();
                 string? apiDetail = null;
                 bool changed = false;
-                foreach (var service in app.services) {
-                    if (service.running) {
-                        ComposeDeck.pushLog ("Stopping %s…".printf (service.name));
-                        string? detail = null;
-                        if (ComposeService.stopContainer (service.containerName, out detail)) {
-                            changed = true;
-                            ComposeDeck.pushLog ("Stopped %s.".printf (service.name));
-                        } else {
-                            failed.append (service.name);
-                            if (apiDetail == null) apiDetail = detail;
-                            ComposeDeck.pushLog ("Failed to stop %s%s".printf (
-                                service.name, detail != null ? ": %s".printf (detail) : ""));
-                        }
-                    }
-                }
+                ComposeDeck.runOnServices (app, true, false, "Stopping", "Stopped", "stop", ComposeService.stopContainer, failed, ref apiDetail, ref changed);
                 string? success = changed ? "Stopped %s".printf (appName) : null;
                 ComposeDeck.finishAppAction (startedAt, ComposeDeck.withDetail (ComposeDeck.formatFailures ("stop", failed), apiDetail), success);
                 return 0;
@@ -1805,7 +651,6 @@ namespace Logic {
         public static void restartApp (ComposeApp app) {
             if (ComposeDeck.state.actionInProgress) return;
             string appName = app.name;
-            string appPath = app.path;
             ComposeDeck.beginAppAction ("Restarting %s…".printf (appName), appName);
 
             int64 startedAt = GLib.get_monotonic_time();
@@ -1814,34 +659,14 @@ namespace Logic {
                 bool changed = false;
                 var logger = ComposeDeck.makeLogger ();
 
-                bool hasMissing = app.services.length () == 0;
-                foreach (var service in app.services) {
-                    if (service.containerName == "") {
-                        hasMissing = true;
-                        break;
-                    }
-                }
+                bool hasMissing = ComposeDeck.hasMissingContainers (app);
 
                 string? composeDetail = null;
                 string? apiDetail = null;
                 if (hasMissing) {
-                    ComposeDeck.pushLog ("Recreating missing containers via compose…");
-                    changed = ComposeService.composeUp (appPath, out composeDetail, logger);
-                    if (!changed) failed.append (appName);
+                    changed = ComposeDeck.composeUpMissing (app, "Recreating missing containers via compose…", logger, failed, out composeDetail);
                 } else {
-                    foreach (var service in app.services) {
-                        ComposeDeck.pushLog ("Restarting %s…".printf (service.name));
-                        string? detail = null;
-                        if (ComposeService.restartContainer (service.containerName, out detail)) {
-                            changed = true;
-                            ComposeDeck.pushLog ("Restarted %s.".printf (service.name));
-                        } else {
-                            failed.append (service.name);
-                            if (apiDetail == null) apiDetail = detail;
-                            ComposeDeck.pushLog ("Failed to restart %s%s".printf (
-                                service.name, detail != null ? ": %s".printf (detail) : ""));
-                        }
-                    }
+                    ComposeDeck.runOnServices (app, false, false, "Restarting", "Restarted", "restart", ComposeService.restartContainer, failed, ref apiDetail, ref changed);
                 }
                 string? success = changed ? "Restarted %s".printf (appName) : null;
                 string? failureDetail = composeDetail != null ? composeDetail : apiDetail;
@@ -2012,7 +837,7 @@ namespace Logic {
                 int removed = 0;
                 int orphanCount = 0;
 
-                var declared = ComposeDeck.scanServiceNames (appPath);
+                var declared = ComposeYaml.scanServiceNames (appPath);
                 var declaredNames = new HashTable<string, bool> (str_hash, str_equal);
                 foreach (var name in declared) declaredNames.insert (name, true);
 
@@ -2021,34 +846,7 @@ namespace Logic {
                 string? queryError = null;
                 string? apiDetail = null;
                 if (declared.length() > 0) {
-                    string? sock = ComposeService.activeSocketPath ();
-                    if (sock == null && !ComposeService.ensureService ()) {
-                        queryError = "Could not query containers for %s".printf(appName);
-                    } else {
-                        bool queryOk = false;
-                        var all = ComposeService.listContainers (ComposeService.activeSocketPath (), out queryOk);
-                        if (!queryOk) {
-                            queryError = "Could not query containers for %s".printf(appName);
-                        } else {
-                            var services = ComposeDeck.selectAppContainers (all, appPath);
-                            foreach (var service in services) {
-                                if (service.containerName == "") continue;
-                                if (declaredNames.contains(service.name)) continue;
-                                orphanCount++;
-                                ComposeDeck.pushLog ("Removing orphan %s…".printf (service.name));
-                                string? detail = null;
-                                if (ComposeService.removeContainer(service.containerName, out detail)) {
-                                    removed++;
-                                    ComposeDeck.pushLog ("Removed orphan %s.".printf (service.name));
-                                } else {
-                                    failed.append(service.name);
-                                    if (apiDetail == null) apiDetail = detail;
-                                    ComposeDeck.pushLog ("Failed to remove %s%s".printf (
-                                        service.name, detail != null ? ": %s".printf (detail) : ""));
-                                }
-                            }
-                        }
-                    }
+                    ComposeDeck.removeOrphansForDeclared (appName, appPath, declaredNames, ref failed, ref apiDetail, ref removed, ref orphanCount, ref queryError);
                 }
 
                 string? error = queryError != null
@@ -2069,51 +867,38 @@ namespace Logic {
         }
 
         /*
-         * Host-port variables every ComposeDeck-managed app uses. The
-         * prefix lets the allocator find them without knowing the app.
+         * Queries the engine and removes containers no longer declared.
+         * Counts candidates, removals, and failures for the summary.
          */
-        private const string PORT_PREFIX = "PORT_";
-
-        /*
-         * A stripped decimal port number, or 0 when the value is not
-         * a usable TCP port.
-         */
-        private static int parsePort (string value) {
-            string text = value.strip ();
-            if (text == "" || text.length > 5) return 0;
-            for (int i = 0; i < text.length; i++) {
-                if (text[i] < '0' || text[i] > '9') return 0;
+        private static void removeOrphansForDeclared (string appName, string appPath, HashTable<string, bool> declaredNames, ref List<string> failed, ref string? apiDetail, ref int removed, ref int orphanCount, ref string? queryError) {
+            string? sock = ComposeService.activeSocketPath ();
+            if (sock == null && !ComposeService.ensureService ()) {
+                queryError = "Could not query containers for %s".printf(appName);
+                return;
             }
-            int port = int.parse (text);
-            return (port > 0 && port <= 65535) ? port : 0;
-        }
-
-        /*
-         * The first free host port at or above the desired one. The
-         * convention of defaulting host ports to their container port
-         * makes this try the container port first on a fresh install.
-         */
-        private static string findFreePort (int desired, HashTable<string, bool> taken) {
-            for (int port = desired; port <= 65535 && port < desired + 1000; port++) {
-                string text = port.to_string ();
-                if (taken.contains (text)) continue;
-                if (ComposeService.tcpPortOpen ((uint) port)) continue;
-                return text;
+            bool queryOk = false;
+            var all = ComposeService.listContainers (ComposeService.activeSocketPath (), out queryOk);
+            if (!queryOk) {
+                queryError = "Could not query containers for %s".printf(appName);
+                return;
             }
-            return "";
-        }
-
-        /*
-         * Whether this app declares any host-port variables in its
-         * .env file. Drives the Allocate ports button.
-         */
-        public static bool appHasPortVars (ComposeApp app) {
-            string? error;
-            var document = Logic.EnvDocument.load (Logic.EnvDocument.envPath (app.path), out error);
-            foreach (var line in document.entries ()) {
-                if (line.key.has_prefix (ComposeDeck.PORT_PREFIX)) return true;
+            var services = ComposeDeck.selectAppContainers (all, appPath);
+            foreach (var service in services) {
+                if (service.containerName == "") continue;
+                if (declaredNames.contains(service.name)) continue;
+                orphanCount++;
+                ComposeDeck.pushLog ("Removing orphan %s…".printf (service.name));
+                string? detail = null;
+                if (ComposeService.removeContainer(service.containerName, out detail)) {
+                    removed++;
+                    ComposeDeck.pushLog ("Removed orphan %s.".printf (service.name));
+                } else {
+                    failed.append(service.name);
+                    if (apiDetail == null) apiDetail = detail;
+                    ComposeDeck.pushLog ("Failed to remove %s%s".printf (
+                        service.name, detail != null ? ": %s".printf (detail) : ""));
+                }
             }
-            return false;
         }
 
         /*
@@ -2133,34 +918,14 @@ namespace Logic {
             ComposeDeck.runDetached (() => {
                 ComposeDeck.pushLog ("Scanning ports for %s…".printf (appName));
                 string? error = null;
-                string? success = null;
 
                 // Ports claimed elsewhere: other apps' .env values and
                 // the ports their containers still claim. Stopped
                 // containers count too: they can be restarted later.
-                var taken = new HashTable<string, bool> (str_hash, str_equal);
-                foreach (var other in ComposeDeck.state.apps) {
-                    if (other.path == appPath) continue;
-                    string? loadError;
-                    var otherEnv = Logic.EnvDocument.load (Logic.EnvDocument.envPath (other.path), out loadError);
-                    foreach (var line in otherEnv.entries ()) {
-                        if (line.key.has_prefix (ComposeDeck.PORT_PREFIX) && ComposeDeck.parsePort (line.value) > 0) {
-                            taken.insert (line.value.strip (), true);
-                        }
-                    }
-                    foreach (var svc in other.services) {
-                        foreach (var published in svc.ports) {
-                            if (published.publicPort > 0) {
-                                taken.insert (published.publicPort.to_string (), true);
-                            }
-                        }
-                    }
-                }
+                var taken = PortAllocator.collectTakenPorts (ComposeDeck.state.apps, appPath);
 
                 // Desired values come from the app's own .env file.
                 // ComposeDeck does not read any example file.
-                var keys = new GLib.List<string> ();
-                var seen = new HashTable<string, bool> (str_hash, str_equal);
                 string? envError;
                 var document = Logic.EnvDocument.load (Logic.EnvDocument.envPath (appPath), out envError);
                 if (envError != null) {
@@ -2168,12 +933,7 @@ namespace Logic {
                     ComposeDeck.finishAppAction (startedAt, error, null);
                     return 0;
                 }
-                foreach (var line in document.entries ()) {
-                    if (line.key.has_prefix (ComposeDeck.PORT_PREFIX) && !seen.contains (line.key)) {
-                        seen.insert (line.key, true);
-                        keys.append (line.key);
-                    }
-                }
+                var keys = PortAllocator.portKeys (document);
 
                 if (keys.length () == 0) {
                     ComposeDeck.finishAppAction (startedAt, null, "No PORT_ variables to allocate.");
@@ -2185,40 +945,12 @@ namespace Logic {
                 // conflicts. Stopped containers hold nothing and must
                 // not block a move — including this app's own corpse
                 // from a failed start.
-                var ownLive = new HashTable<string, bool> (str_hash, str_equal);
-                foreach (var svc in app.services) {
-                    if (!svc.running) continue;
-                    foreach (var published in svc.ports) {
-                        if (published.publicPort > 0) {
-                            ownLive.insert (published.publicPort.to_string (), true);
-                        }
-                    }
-                }
+                var ownLive = PortAllocator.ownLivePorts (app);
 
-                var assigned = new GLib.List<string> ();
-                bool changed = false;
-                foreach (var key in keys) {
-                    var existing = document.entryFor (key);
-                    if (existing == null) continue;
-                    if (ComposeDeck.parsePort (existing.value) <= 0) continue;
-                    string desired = existing.value.strip ();
-                    string final = desired;
-                    if (!ownLive.contains (desired) &&
-                        (taken.contains (desired) || ComposeService.tcpPortOpen ((uint) int.parse (desired)))) {
-                        final = ComposeDeck.findFreePort (int.parse (desired), taken);
-                        if (final == "") {
-                            error = "No free port found for %s.".printf (key);
-                            break;
-                        }
-                    }
-                    taken.insert (final, true);
-                    if (existing.value.strip () != final) {
-                        existing.value = final;
-                        existing.dirty = true;
-                        changed = true;
-                        assigned.append ("%s=%s".printf (key, final));
-                    }
-                }
+                GLib.List<string> assigned;
+                string? assignError;
+                bool changed = PortAllocator.assignPorts (document, keys, taken, ownLive, out assigned, out assignError);
+                if (assignError != null) error = assignError;
                 if (error != null) {
                     ComposeDeck.finishAppAction (startedAt, error, null);
                     return 0;
@@ -2235,229 +967,172 @@ namespace Logic {
                 // Dormant apps may still own containers baked with the old
                 // bindings; Start would revive those instead of creating
                 // fresh ones, so remove them now. Volumes are untouched.
+                List<string> stale = new List<string> ();
+                string? apiDetail = null;
                 bool cleaned = false;
                 if (changed && !app.running) {
-                    var stale = new List<string> ();
-                    string? apiDetail = null;
-                    foreach (var svc in app.services) {
-                        if (svc.containerName == "") continue;
-                        ComposeDeck.pushLog ("Removing stale %s…".printf (svc.name));
-                        string? detail = null;
-                        if (ComposeService.removeContainer (svc.containerName, out detail)) {
-                            cleaned = true;
-                        } else {
-                            stale.append (svc.name);
-                            if (apiDetail == null) apiDetail = detail;
-                        }
-                    }
-                    if (stale.length () > 0) {
-                        var names = new StringBuilder ();
-                        foreach (var name in stale) {
-                            if (names.len > 0) names.append (", ");
-                            names.append (name);
-                        }
-                        error = ComposeDeck.withDetail (
-                            "Allocated ports but could not remove old containers: %s.".printf (names.str), apiDetail);
-                    }
+                    cleaned = ComposeDeck.removeStaleContainers (app, out stale, out apiDetail);
                 }
-                if (error == null && changed && app.running) {
-                    ComposeDeck.pushLog ("Recreating %s so new ports apply…".printf (appName));
-                    var logger = ComposeDeck.makeLogger ();
-                    string? detail = null;
-                    if (!ComposeService.composeRecreate (appPath, out detail, logger)) {
-                        error = ComposeDeck.withDetail ("Allocated ports but failed to recreate %s.".printf (appName), detail);
-                    }
+                if (stale.length () > 0) {
+                    error = ComposeDeck.withDetail (
+                        "Allocated ports but could not remove old containers: %s.".printf (ComposeDeck.joinNames (stale)), apiDetail);
                 }
-                if (error == null && changed) {
-                    var summary = new StringBuilder ();
-                    foreach (var assignment in assigned) {
-                        if (summary.len > 0) summary.append (", ");
-                        summary.append (assignment);
-                    }
-                    if (app.running) {
-                        success = "Allocated ports and recreated %s: %s.".printf (appName, summary.str);
-                    } else if (cleaned) {
-                        success = "Allocated ports for %s: %s. Old containers removed; applies on next start.".printf (appName, summary.str);
-                    } else {
-                        success = "Allocated ports for %s: %s. Applies on next start.".printf (appName, summary.str);
-                    }
-                } else if (error == null) {
-                    success = "All ports for %s are already free.".printf (appName);
+                ComposeDeck.finishPortAllocation (appName, appPath, app, assigned, changed, cleaned, startedAt, error);
+                return 0;
+            });
+        }
+
+        /*
+         * Removes containers baked with the old bindings so Start cannot
+         * revive them instead of creating fresh ones. Volumes are
+         * untouched. Returns whether anything was removed.
+         */
+        private static bool removeStaleContainers (ComposeApp app, out List<string> stale, out string? apiDetail) {
+            stale = new List<string> ();
+            apiDetail = null;
+            bool cleaned = false;
+            foreach (var svc in app.services) {
+                if (svc.containerName == "") continue;
+                ComposeDeck.pushLog ("Removing stale %s…".printf (svc.name));
+                string? detail = null;
+                if (ComposeService.removeContainer (svc.containerName, out detail)) {
+                    cleaned = true;
+                } else {
+                    stale.append (svc.name);
+                    if (apiDetail == null) apiDetail = detail;
                 }
-                ComposeDeck.finishAppAction (startedAt, error, success);
+            }
+            return cleaned;
+        }
+
+        /*
+         * Recreates a running app so new ports apply, then reports the
+         * allocation with a counted success or the first error.
+         */
+        private static void finishPortAllocation (string appName, string appPath, ComposeApp app, GLib.List<string> assigned, bool changed, bool cleaned, int64 startedAt, string? error) {
+            string? finalError = error;
+            string? success = null;
+            if (finalError == null && changed && app.running) {
+                ComposeDeck.pushLog ("Recreating %s so new ports apply…".printf (appName));
+                var logger = ComposeDeck.makeLogger ();
+                string? detail = null;
+                if (!ComposeService.composeRecreate (appPath, out detail, logger)) {
+                    finalError = ComposeDeck.withDetail ("Allocated ports but failed to recreate %s.".printf (appName), detail);
+                }
+            }
+            if (finalError == null && changed) {
+                string summary = ComposeDeck.joinNames (assigned, ", ");
+                if (app.running) {
+                    success = "Allocated ports and recreated %s: %s.".printf (appName, summary);
+                } else if (cleaned) {
+                    success = "Allocated ports for %s: %s. Old containers removed; applies on next start.".printf (appName, summary);
+                } else {
+                    success = "Allocated ports for %s: %s. Applies on next start.".printf (appName, summary);
+                }
+            } else if (finalError == null) {
+                success = "All ports for %s are already free.".printf (appName);
+            }
+            ComposeDeck.finishAppAction (startedAt, finalError, success);
+        }
+
+        /*
+         * Per-app step of a bulk action. Reports through ctx: append
+         * failures to ctx.failed (first engine detail wins), bump
+         * ctx.affected when the app changed.
+         */
+        private delegate void BulkPerApp (ComposeApp app, BulkContext ctx);
+
+        private class BulkContext : GLib.Object {
+            public List<string> failed = new List<string> ();
+            public string? firstDetail = null;
+            public int affected = 0;
+            public ComposeService.LogLineFunc? logger = null;
+        }
+
+        /*
+         * Shared runner for bulk actions: same guard, title with empty
+         * app scope (bulk logs show everywhere), detached worker, and
+         * "%s %d app(s)" success plus failures-with-detail error.
+         * The per-app step keeps its own log lines and failure names.
+         */
+        private static void runBulkAction (string title, string successNoun, string failVerb, bool needLogger, BulkPerApp perApp) {
+            if (ComposeDeck.state.actionInProgress) return;
+            ComposeDeck.beginAppAction (title, "");
+
+            int64 startedAt = GLib.get_monotonic_time();
+            ComposeDeck.runDetached (() => {
+                var ctx = new BulkContext ();
+                if (needLogger) ctx.logger = ComposeDeck.makeLogger ();
+                foreach (var app in ComposeDeck.state.apps) {
+                    perApp (app, ctx);
+                }
+                string? success = ctx.affected > 0
+                    ? "%s %d app%s".printf (successNoun, ctx.affected, ctx.affected == 1 ? "" : "s")
+                    : null;
+                ComposeDeck.finishAppAction (startedAt, ComposeDeck.withDetail (ComposeDeck.formatFailures (failVerb, ctx.failed), ctx.firstDetail), success);
                 return 0;
             });
         }
 
         public static void startAllApps () {
-            if (ComposeDeck.state.actionInProgress) return;
-            ComposeDeck.beginAppAction ("Starting all apps…", "");
+            ComposeDeck.runBulkAction ("Starting all apps…", "Started", "start", true, (app, ctx) => {
+                string appName = app.name;
+                bool changed = false;
 
-            int64 startedAt = GLib.get_monotonic_time();
-            ComposeDeck.runDetached (() => {
-                var failed = new List<string> ();
-                string? firstDetail = null;
-                int affected = 0;
-                var logger = ComposeDeck.makeLogger ();
-                foreach (var app in ComposeDeck.state.apps) {
-                    string appName = app.name;
-                    string appPath = app.path;
-                    bool changed = false;
+                bool hasMissing = ComposeDeck.hasMissingContainers (app);
 
-                    bool hasMissing = app.services.length () == 0;
-                    foreach (var service in app.services) {
-                        if (service.containerName == "") {
-                            hasMissing = true;
-                            break;
-                        }
-                    }
-
-                    if (hasMissing) {
-                        ComposeDeck.pushLog ("Starting %s via compose…".printf (appName));
-                        string? detail = null;
-                        changed = ComposeService.composeUp (appPath, out detail, logger);
-                        if (!changed) {
-                            failed.append (appName);
-                            if (firstDetail == null) firstDetail = detail;
-                        } else {
-                            ComposeDeck.pushLog ("Started %s.".printf (appName));
-                        }
+                if (hasMissing) {
+                    string? detail = null;
+                    changed = ComposeDeck.composeUpMissing (app, "Starting %s via compose…".printf (appName), ctx.logger, ctx.failed, out detail);
+                    if (!changed) {
+                        if (ctx.firstDetail == null) ctx.firstDetail = detail;
                     } else {
-                        foreach (var service in app.services) {
-                            if (!service.running) {
-                                ComposeDeck.pushLog ("Starting %s (%s)…".printf (service.name, appName));
-                                string? detail = null;
-                                if (ComposeService.startContainer (service.containerName, out detail)) {
-                                    changed = true;
-                                } else {
-                                    failed.append (service.name);
-                                    if (firstDetail == null) firstDetail = detail;
-                                }
-                            }
-                        }
+                        ComposeDeck.pushLog ("Started %s.".printf (appName));
                     }
-                    if (changed) affected++;
+                } else {
+                    ComposeDeck.runOnServices (app, false, true, "Starting", "Started", "start", ComposeService.startContainer, ctx.failed, ref ctx.firstDetail, ref changed, appName, false, false);
                 }
-                string? success = affected > 0
-                    ? "Started %d app%s".printf (affected, affected == 1 ? "" : "s")
-                    : null;
-                ComposeDeck.finishAppAction (startedAt, ComposeDeck.withDetail (ComposeDeck.formatFailures ("start", failed), firstDetail), success);
-                return 0;
+                if (changed) ctx.affected++;
             });
         }
 
         public static void stopAllApps () {
-            if (ComposeDeck.state.actionInProgress) return;
-            ComposeDeck.beginAppAction ("Stopping all apps…", "");
-
-            int64 startedAt = GLib.get_monotonic_time();
-            ComposeDeck.runDetached (() => {
-                var failed = new List<string> ();
-                string? firstDetail = null;
-                int affected = 0;
-                foreach (var app in ComposeDeck.state.apps) {
-                    bool changed = false;
-                    foreach (var service in app.services) {
-                        if (service.running) {
-                            ComposeDeck.pushLog ("Stopping %s (%s)…".printf (service.name, app.name));
-                            string? detail = null;
-                            if (ComposeService.stopContainer (service.containerName, out detail)) {
-                                changed = true;
-                            } else {
-                                failed.append (service.name);
-                                if (firstDetail == null) firstDetail = detail;
-                            }
-                        }
-                    }
-                    if (changed) affected++;
-                }
-                string? success = affected > 0
-                    ? "Stopped %d app%s".printf (affected, affected == 1 ? "" : "s")
-                    : null;
-                ComposeDeck.finishAppAction (startedAt, ComposeDeck.withDetail (ComposeDeck.formatFailures ("stop", failed), firstDetail), success);
-                return 0;
+            ComposeDeck.runBulkAction ("Stopping all apps…", "Stopped", "stop", false, (app, ctx) => {
+                bool changed = false;
+                ComposeDeck.runOnServices (app, true, false, "Stopping", "Stopped", "stop", ComposeService.stopContainer, ctx.failed, ref ctx.firstDetail, ref changed, app.name, false, false);
+                if (changed) ctx.affected++;
             });
         }
 
         public static void downAllApps () {
-            if (ComposeDeck.state.actionInProgress) return;
-            ComposeDeck.beginAppAction ("Taking down all apps…", "");
-
-            int64 startedAt = GLib.get_monotonic_time();
-            ComposeDeck.runDetached (() => {
-                var failed = new List<string> ();
-                string? firstDetail = null;
-                int affected = 0;
-                var logger = ComposeDeck.makeLogger ();
-                foreach (var app in ComposeDeck.state.apps) {
-                    if (!app.hasContainers) continue;
-                    ComposeDeck.pushLog ("Taking down %s via compose…".printf (app.name));
-                    string? detail = null;
-                    if (ComposeService.composeDown (app.path, out detail, logger)) {
-                        affected++;
-                    } else {
-                        failed.append (app.name);
-                        if (firstDetail == null) firstDetail = detail;
-                    }
+            ComposeDeck.runBulkAction ("Taking down all apps…", "Took down", "take down", true, (app, ctx) => {
+                if (!app.hasContainers) return;
+                ComposeDeck.pushLog ("Taking down %s via compose…".printf (app.name));
+                string? detail = null;
+                if (ComposeService.composeDown (app.path, out detail, ctx.logger)) {
+                    ctx.affected++;
+                } else {
+                    ctx.failed.append (app.name);
+                    if (ctx.firstDetail == null) ctx.firstDetail = detail;
                 }
-                string? success = affected > 0
-                    ? "Took down %d app%s".printf (affected, affected == 1 ? "" : "s")
-                    : null;
-                ComposeDeck.finishAppAction (startedAt, ComposeDeck.withDetail (ComposeDeck.formatFailures ("take down", failed), firstDetail), success);
-                return 0;
             });
         }
 
         public static void restartAllApps () {
-            if (ComposeDeck.state.actionInProgress) return;
-            ComposeDeck.beginAppAction ("Restarting all apps…", "");
+            ComposeDeck.runBulkAction ("Restarting all apps…", "Restarted", "restart", true, (app, ctx) => {
+                string appName = app.name;
+                bool changed = false;
 
-            int64 startedAt = GLib.get_monotonic_time();
-            ComposeDeck.runDetached (() => {
-                var failed = new List<string> ();
-                string? firstDetail = null;
-                int affected = 0;
-                var logger = ComposeDeck.makeLogger ();
-                foreach (var app in ComposeDeck.state.apps) {
-                    string appName = app.name;
-                    string appPath = app.path;
-                    bool changed = false;
+                bool hasMissing = ComposeDeck.hasMissingContainers (app);
 
-                    bool hasMissing = app.services.length () == 0;
-                    foreach (var service in app.services) {
-                        if (service.containerName == "") {
-                            hasMissing = true;
-                            break;
-                        }
-                    }
-
-                    if (hasMissing) {
-                        ComposeDeck.pushLog ("Starting %s via compose…".printf (appName));
-                        string? detail = null;
-                        changed = ComposeService.composeUp (appPath, out detail, logger);
-                        if (!changed) {
-                            failed.append (appName);
-                            if (firstDetail == null) firstDetail = detail;
-                        }
-                    } else {
-                        foreach (var service in app.services) {
-                            ComposeDeck.pushLog ("Restarting %s (%s)…".printf (service.name, appName));
-                            string? detail = null;
-                            if (ComposeService.restartContainer (service.containerName, out detail)) {
-                                changed = true;
-                            } else {
-                                failed.append (service.name);
-                                if (firstDetail == null) firstDetail = detail;
-                            }
-                        }
-                    }
-                    if (changed) affected++;
+                if (hasMissing) {
+                    string? detail = null;
+                    changed = ComposeDeck.composeUpMissing (app, "Starting %s via compose…".printf (appName), ctx.logger, ctx.failed, out detail);
+                    if (!changed && ctx.firstDetail == null) ctx.firstDetail = detail;
+                } else {
+                    ComposeDeck.runOnServices (app, false, false, "Restarting", "Restarted", "restart", ComposeService.restartContainer, ctx.failed, ref ctx.firstDetail, ref changed, appName, false, false);
                 }
-                string? success = affected > 0
-                    ? "Restarted %d app%s".printf (affected, affected == 1 ? "" : "s")
-                    : null;
-                ComposeDeck.finishAppAction (startedAt, ComposeDeck.withDetail (ComposeDeck.formatFailures ("restart", failed), firstDetail), success);
-                return 0;
+                if (changed) ctx.affected++;
             });
         }
 

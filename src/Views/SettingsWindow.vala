@@ -38,7 +38,21 @@ namespace Views {
 
             this.setupEngineRow ();
             this.setupFallbackRow ();
+            this.setupIntervalRow ();
+            this.setupPinnedRow ();
 
+            this.setupBrowserRow ();
+        }
+
+        private void onResetClicked () {
+            string home = Environment.get_home_dir ();
+            this.state.appsDir = home + "/Apps";
+            this.state.saveSettings ();
+            this.appsEntry.text = this.state.appsDir;
+            Logic.ComposeDeck.discoverApps ();
+        }
+
+        private void setupIntervalRow () {
             var intervalModel = new Gtk.StringList (null);
             intervalModel.append ("5 seconds");
             intervalModel.append ("10 seconds");
@@ -57,23 +71,15 @@ namespace Views {
                     this.state.saveSettings ();
                 }
             });
+        }
 
+        private void setupPinnedRow () {
             this.pinnedRow.set_active (this.state.pinnedFirst);
             this.pinnedRow.notify["active"].connect (() => {
                 this.state.pinnedFirst = this.pinnedRow.get_active ();
                 this.state.saveSettings ();
                 this.state.changed ();
             });
-
-            this.setupBrowserRow ();
-        }
-
-        private void onResetClicked () {
-            string home = Environment.get_home_dir ();
-            this.state.appsDir = home + "/Apps";
-            this.state.saveSettings ();
-            this.appsEntry.text = this.state.appsDir;
-            Logic.ComposeDeck.discoverApps ();
         }
 
         private void setupEngineRow () {
@@ -105,15 +111,7 @@ namespace Views {
             this.fallbackRow.set_model (fallbackModel);
 
             string current = this.state.shortNameFallback;
-            int selected = 0;
-            for (int i = 0; i < 3; i++) {
-                if (this.fallbackValues[i] == current) selected = i;
-            }
-            if (current == "") {
-                selected = 4;
-            } else if (selected == 0 && current != "docker.io") {
-                selected = 3;
-            }
+            int selected = SettingsWindow.fallbackIndexFor (current);
             if (this.state.shortNameFallbackCustom != "") {
                 this.fallbackCustomRow.set_text (this.state.shortNameFallbackCustom);
             } else if (selected == 3) {
@@ -139,6 +137,18 @@ namespace Views {
                     this.applyCustomFallback ();
                 }
             });
+        }
+
+        /*
+         * Maps a stored fallback registry to its row: the three known
+         * hosts keep their rows, "" means Off, anything else is Custom.
+         */
+        private static int fallbackIndexFor (string current) {
+            if (current == "docker.io") return 0;
+            if (current == "quay.io") return 1;
+            if (current == "ghcr.io") return 2;
+            if (current == "") return 4;
+            return 3;
         }
 
         /*
@@ -188,7 +198,7 @@ namespace Views {
                 browserIndex = 0;
                 this.state.webAppBrowser = browsers.nth_data (0).id;
                 this.state.saveSettings ();
-                Logic.ComposeDeck.rewriteAppShortcuts ();
+                Logic.ShortcutStore.rewriteAppShortcuts ();
             }
             this.browserRow.set_selected ((uint) browserIndex);
 
@@ -197,7 +207,7 @@ namespace Views {
                 if (selected >= 0 && selected < (int) browsers.length ()) {
                     this.state.webAppBrowser = browsers.nth_data (selected).id;
                     this.state.saveSettings ();
-                    Logic.ComposeDeck.rewriteAppShortcuts ();
+                    Logic.ShortcutStore.rewriteAppShortcuts ();
                 }
             });
         }

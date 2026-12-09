@@ -2,8 +2,9 @@ using Gtk;
 
 namespace Views {
     /*
-     * OverviewRow — sidebar row for the Overview entry.
-     * UI is defined in OverviewRow.ui(GtkBuilder XML, loaded via GResource).
+     * OverviewRow — marker sidebar row for the Overview entry.
+     * Empty on purpose: Sidebar distinguishes it by type, and the
+     * label lives in the Blueprint template.
      */
 
     [GtkTemplate (ui = "/com/a2way/ComposeDeck/OverviewRow.ui")]

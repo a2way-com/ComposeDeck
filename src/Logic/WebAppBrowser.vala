@@ -95,27 +95,34 @@ namespace Logic {
             }
         }
 
+        private static GLib.HashTable<string, WebAppBrowser>? browserTable = null;
+
+        private static GLib.HashTable<string, WebAppBrowser> detectionTable () {
+            if (WebAppBrowser.browserTable != null) return WebAppBrowser.browserTable;
+            var table = new GLib.HashTable<string, WebAppBrowser> (str_hash, str_equal);
+            table.insert ("bin:chromium", new WebAppBrowser ("bin:chromium", "Chromium", "chromium", true));
+            table.insert ("bin:chromium-browser", new WebAppBrowser ("bin:chromium-browser", "Chromium", "chromium-browser", true));
+            table.insert ("bin:google-chrome", new WebAppBrowser ("bin:google-chrome", "Google Chrome", "google-chrome", true));
+            table.insert ("bin:google-chrome-stable", new WebAppBrowser ("bin:google-chrome-stable", "Google Chrome", "google-chrome-stable", true));
+            table.insert ("bin:brave-browser", new WebAppBrowser ("bin:brave-browser", "Brave", "brave-browser", true));
+            table.insert ("bin:microsoft-edge", new WebAppBrowser ("bin:microsoft-edge", "Microsoft Edge", "microsoft-edge", true));
+            table.insert ("bin:microsoft-edge-stable", new WebAppBrowser ("bin:microsoft-edge-stable", "Microsoft Edge", "microsoft-edge-stable", true));
+            table.insert ("bin:vivaldi", new WebAppBrowser ("bin:vivaldi", "Vivaldi", "vivaldi", true));
+            table.insert ("bin:vivaldi-stable", new WebAppBrowser ("bin:vivaldi-stable", "Vivaldi", "vivaldi-stable", true));
+            table.insert ("flatpak:org.chromium.Chromium", new WebAppBrowser ("flatpak:org.chromium.Chromium", "Chromium (Flatpak)", "flatpak run org.chromium.Chromium", true));
+            table.insert ("flatpak:com.google.Chrome", new WebAppBrowser ("flatpak:com.google.Chrome", "Google Chrome (Flatpak)", "flatpak run com.google.Chrome", true));
+            table.insert ("flatpak:com.brave.Browser", new WebAppBrowser ("flatpak:com.brave.Browser", "Brave (Flatpak)", "flatpak run com.brave.Browser", true));
+            table.insert ("flatpak:com.microsoft.Edge", new WebAppBrowser ("flatpak:com.microsoft.Edge", "Microsoft Edge (Flatpak)", "flatpak run com.microsoft.Edge", true));
+            table.insert ("flatpak:com.vivaldi.Vivaldi", new WebAppBrowser ("flatpak:com.vivaldi.Vivaldi", "Vivaldi (Flatpak)", "flatpak run com.vivaldi.Vivaldi", true));
+            table.insert ("bin:epiphany", new WebAppBrowser ("bin:epiphany", "GNOME Web", "epiphany", false, true, "org.gnome.Epiphany.WebApp_"));
+            table.insert ("flatpak:org.gnome.Epiphany", new WebAppBrowser ("flatpak:org.gnome.Epiphany", "GNOME Web (Flatpak)", "flatpak run org.gnome.Epiphany", false, true, "org.gnome.Epiphany.WebApp_"));
+            table.insert ("flatpak:org.gnome.Ephemeral", new WebAppBrowser ("flatpak:org.gnome.Ephemeral", "GNOME Web (Flatpak)", "flatpak run org.gnome.Ephemeral", false, true, "org.gnome.Ephemeral.WebApp_"));
+            WebAppBrowser.browserTable = table;
+            return table;
+        }
+
         private static WebAppBrowser? fromDetection (string line) {
-            if (line == "bin:chromium") return new WebAppBrowser ("bin:chromium", "Chromium", "chromium", true);
-            if (line == "bin:chromium-browser") return new WebAppBrowser ("bin:chromium-browser", "Chromium", "chromium-browser", true);
-            if (line == "bin:google-chrome") return new WebAppBrowser ("bin:google-chrome", "Google Chrome", "google-chrome", true);
-            if (line == "bin:google-chrome-stable") return new WebAppBrowser ("bin:google-chrome-stable", "Google Chrome", "google-chrome-stable", true);
-            if (line == "bin:brave-browser") return new WebAppBrowser ("bin:brave-browser", "Brave", "brave-browser", true);
-            if (line == "bin:microsoft-edge") return new WebAppBrowser ("bin:microsoft-edge", "Microsoft Edge", "microsoft-edge", true);
-            if (line == "bin:microsoft-edge-stable") return new WebAppBrowser ("bin:microsoft-edge-stable", "Microsoft Edge", "microsoft-edge-stable", true);
-            if (line == "bin:vivaldi") return new WebAppBrowser ("bin:vivaldi", "Vivaldi", "vivaldi", true);
-            if (line == "bin:vivaldi-stable") return new WebAppBrowser ("bin:vivaldi-stable", "Vivaldi", "vivaldi-stable", true);
-
-            if (line == "flatpak:org.chromium.Chromium") return new WebAppBrowser ("flatpak:org.chromium.Chromium", "Chromium (Flatpak)", "flatpak run org.chromium.Chromium", true);
-            if (line == "flatpak:com.google.Chrome") return new WebAppBrowser ("flatpak:com.google.Chrome", "Google Chrome (Flatpak)", "flatpak run com.google.Chrome", true);
-            if (line == "flatpak:com.brave.Browser") return new WebAppBrowser ("flatpak:com.brave.Browser", "Brave (Flatpak)", "flatpak run com.brave.Browser", true);
-            if (line == "flatpak:com.microsoft.Edge") return new WebAppBrowser ("flatpak:com.microsoft.Edge", "Microsoft Edge (Flatpak)", "flatpak run com.microsoft.Edge", true);
-            if (line == "flatpak:com.vivaldi.Vivaldi") return new WebAppBrowser ("flatpak:com.vivaldi.Vivaldi", "Vivaldi (Flatpak)", "flatpak run com.vivaldi.Vivaldi", true);
-
-            if (line == "bin:epiphany") return new WebAppBrowser ("bin:epiphany", "GNOME Web", "epiphany", false, true, "org.gnome.Epiphany.WebApp_");
-            if (line == "flatpak:org.gnome.Epiphany") return new WebAppBrowser ("flatpak:org.gnome.Epiphany", "GNOME Web (Flatpak)", "flatpak run org.gnome.Epiphany", false, true, "org.gnome.Epiphany.WebApp_");
-            if (line == "flatpak:org.gnome.Ephemeral") return new WebAppBrowser ("flatpak:org.gnome.Ephemeral", "GNOME Web (Flatpak)", "flatpak run org.gnome.Ephemeral", false, true, "org.gnome.Ephemeral.WebApp_");
-            return null;
+            return WebAppBrowser.detectionTable ().lookup (line);
         }
 
         /*

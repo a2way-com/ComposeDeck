@@ -219,14 +219,7 @@ namespace Views {
         }
 
         private void rebuildCards () {
-            // Remove all existing children from flowBox
-            var child = this.flowBox.get_first_child ();
-            while (child != null) {
-                var next = child.get_next_sibling ();
-                this.flowBox.remove (child);
-                child = next;
-            }
-            this.cards = new List<Views.OverviewCard> ();
+            this.clearCards ();
 
             if (this.state.apps.length() == 0) {
                 this.emptyTitle.set_text ("No apps found");
@@ -235,6 +228,37 @@ namespace Views {
                 return;
             }
 
+            var ordered = this.orderedMatchingApps ();
+            if (ordered.length() == 0) {
+                this.emptyTitle.set_text ("No matching apps");
+                this.emptyHint.set_text ("Try a different filter.");
+                this.contentStack.set_visible_child (this.emptyState);
+                return;
+            }
+
+            this.contentStack.set_visible_child (this.flowBox);
+
+            foreach (var app in ordered) {
+                this.appendCard (app);
+            }
+        }
+
+        private void clearCards () {
+            // Remove all existing children from flowBox
+            var child = this.flowBox.get_first_child ();
+            while (child != null) {
+                var next = child.get_next_sibling ();
+                this.flowBox.remove (child);
+                child = next;
+            }
+            this.cards = new List<Views.OverviewCard> ();
+        }
+
+        /*
+         * Apps passing the active filter, status-ranked then named,
+         * with pinned apps first when enabled.
+         */
+        private List<ComposeApp> orderedMatchingApps () {
             var matching = new List<ComposeApp> ();
             foreach (var app in this.state.apps) {
                 if (this.matchesFilter (app)) matching.append (app);
@@ -263,61 +287,48 @@ namespace Views {
                     ordered.append (app);
                 }
             }
-
-
-            if (ordered.length() == 0) {
-                this.emptyTitle.set_text ("No matching apps");
-                this.emptyHint.set_text ("Try a different filter.");
-                this.contentStack.set_visible_child (this.emptyState);
-                return;
-            }
-
-            this.contentStack.set_visible_child (this.flowBox);
-
-            foreach (var app in ordered) {
-                var card = new Views.OverviewCard(app);
-                // Add click gesture to select app
-                var click = new Gtk.GestureClick();
-                click.released.connect((n, x, y) => {
-                    this.state.selectedApp = app;
-                    this.state.changed();
-                });
-                card.add_controller(click);
-                card.set_cursor_from_name ("pointer");
-
-                string status = Logic.AppStatus.rankLabelForCounts (app.serviceCount, app.runningCount);
-                string summary = "%s, %s, %d service%s".printf (
-                    app.name,
-                    status,
-                    app.serviceCount,
-                    app.serviceCount == 1 ? "" : "s");
-                var props = new Gtk.AccessibleProperty[] { Gtk.AccessibleProperty.LABEL };
-                var values = new GLib.Value[1];
-                values[0] = GLib.Value (typeof (string));
-                values[0].set_string (summary);
-                card.update_property_value (props, values);
-
-                // Keyboard: focusable cards, Enter/Space opens details.
-                card.set_focusable (true);
-                card.set_focus_on_click (true);
-                var key = new Gtk.EventControllerKey ();
-                key.key_pressed.connect ((keyval, keycode, mods) => {
-                    if (keyval == Gdk.Key.Return || keyval == Gdk.Key.KP_Enter || keyval == Gdk.Key.space) {
-                        this.state.selectedApp = app;
-                        this.state.changed ();
-                        return true;
-                    }
-                    return false;
-                });
-                card.add_controller (key);
-
-                this.flowBox.append(card);
-                this.cards.append(card);
-            }
+            return ordered;
         }
 
-        private static int statusRank (ComposeApp app) {
-            return Logic.AppStatus.rankForCounts (app.serviceCount, app.runningCount);
+        private void appendCard (ComposeApp app) {
+            var card = new Views.OverviewCard(app);
+            // Add click gesture to select app
+            var click = new Gtk.GestureClick();
+            click.released.connect((n, x, y) => {
+                this.state.selectedApp = app;
+                this.state.changed();
+            });
+            card.add_controller(click);
+            card.set_cursor_from_name ("pointer");
+
+            string status = Logic.AppStatus.rankLabelForCounts (app.serviceCount, app.runningCount);
+            string summary = "%s, %s, %d service%s".printf (
+                app.name,
+                status,
+                app.serviceCount,
+                app.serviceCount == 1 ? "" : "s");
+            var props = new Gtk.AccessibleProperty[] { Gtk.AccessibleProperty.LABEL };
+            var values = new GLib.Value[1];
+            values[0] = GLib.Value (typeof (string));
+            values[0].set_string (summary);
+            card.update_property_value (props, values);
+
+            // Keyboard: focusable cards, Enter/Space opens details.
+            card.set_focusable (true);
+            card.set_focus_on_click (true);
+            var key = new Gtk.EventControllerKey ();
+            key.key_pressed.connect ((keyval, keycode, mods) => {
+                if (keyval == Gdk.Key.Return || keyval == Gdk.Key.KP_Enter || keyval == Gdk.Key.space) {
+                    this.state.selectedApp = app;
+                    this.state.changed ();
+                    return true;
+                }
+                return false;
+            });
+            card.add_controller (key);
+
+            this.flowBox.append(card);
+            this.cards.append(card);
         }
 
         private bool matchesFilter (ComposeApp app) {

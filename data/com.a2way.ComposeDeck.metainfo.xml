@@ -51,6 +51,17 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.8.0" date="2026-12-09">
+      <description>
+        <p>Live app logs, honest start readiness, and finer stop controls.</p>
+        <ul>
+          <li>The details page follows the selected app's logs live beneath the action output, with sticky tail-follow and a Clear button.</li>
+          <li>After a start, ComposeDeck probes the app's published ports until they answer or time out, ticking the wait into the log and closing it with the outcome.</li>
+          <li>Stop is now a split button: Stop keeps containers for a fast restart, Down removes containers and networks, and Wipe removes containers, volumes and images after confirmation; the overview gets the matching Down all.</li>
+          <li>The details page and overview were polished, and the empty-apps hint now wraps and can be selected.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.7.0" date="2026-12-03">
       <description>
         <p>Live progress for every action, declared images and ports for new apps, and smarter .env editing.</p>

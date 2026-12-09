@@ -3,7 +3,7 @@ namespace Logic {
     public class ComposeDeck {
         public const string APP_ID = "com.a2way.ComposeDeck";
         public const string APP_NAME = "ComposeDeck";
-        public const string VERSION = "0.7.0";
+        public const string VERSION = "0.8.0";
         public const string DEVELOPER_NAME = "a2way";
 
         private static State state;

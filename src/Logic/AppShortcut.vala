@@ -27,10 +27,9 @@ namespace Logic {
          * cannot be read.
          */
         public static AppShortcut? load (string path, uint port) {
-            uint8[] raw;
-            string etag;
+            string rawText;
             try {
-                GLib.File.new_for_path(path).load_contents(null, out raw, out etag);
+                GLib.FileUtils.get_contents (path, out rawText);
             } catch (Error e) {
                 return null;
             }
@@ -40,7 +39,7 @@ namespace Logic {
             string icon = "";
             bool ownBrowser = false;
 
-            foreach (var line in ((string) raw).split("\n")) {
+            foreach (var line in rawText.split("\n")) {
                 if (line.has_prefix("Name=")) {
                     name = line.substring(5).strip();
                 } else if (line.has_prefix("Icon=")) {

@@ -10,9 +10,8 @@ namespace Views {
 
     [GtkTemplate (ui = "/com/a2way/ComposeDeck/OrphansDialog.ui")]
     [CCode (cname = "OrphansDialog")]
-    public class OrphansDialog : Adw.MessageDialog {
-        public OrphansDialog (string names, Gtk.Window? parentWindow = null) {
-            this.set_transient_for (parentWindow);
+    public class OrphansDialog : Adw.AlertDialog {
+        public OrphansDialog (string names) {
             this.set_body ("These containers are not declared in the compose file: %s".printf (names));
 
             this.add_response ("cancel", "Cancel");

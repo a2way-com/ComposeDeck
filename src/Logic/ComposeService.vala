@@ -1047,6 +1047,9 @@ namespace Logic {
          * log, without the flatpak-spawn wrapper noise.
          */
         private static string displayComposeCommand (string cli, string subcommand, bool forceRecreate, bool build) {
+            if (subcommand == "wipe") {
+                return "%s compose down --remove-orphans --volumes --rmi all".printf (cli);
+            }
             if (subcommand == "down") {
                 return "%s compose down --remove-orphans".printf (cli);
             }
@@ -1087,7 +1090,16 @@ namespace Logic {
             string[] primary;
             string[] fallback;
             string directoryArg = "--directory=" + path;
-            if (subcommand == "down") {
+            if (subcommand == "wipe") {
+                primary = {
+                    "flatpak-spawn", "--host", directoryArg, cli, "compose",
+                    "-f", filePath, "down", "--remove-orphans", "--volumes", "--rmi", "all"
+                };
+                fallback = {
+                    "flatpak-spawn", "--host", directoryArg, fallbackCli,
+                    "-f", filePath, "down", "--remove-orphans", "--volumes", "--rmi", "all"
+                };
+            } else if (subcommand == "down") {
                 primary = {
                     "flatpak-spawn", "--host", directoryArg, cli, "compose",
                     "-f", filePath, "down", "--remove-orphans"
@@ -1277,6 +1289,26 @@ namespace Logic {
         public static bool composeRebuild (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
             return ComposeService.runComposeCommand (path, "up", true, true, out detail, onLine);
+        }
+
+        /*
+         * Removes the project's containers and networks, along with
+         * services dropped from the file. Volumes are kept.
+         */
+        public static bool composeDown (string path, out string? detail, LogLineFunc? onLine = null) {
+            detail = null;
+            return ComposeService.runComposeCommand (path, "down", false, false, out detail, onLine);
+        }
+
+        /*
+         * Full wipe: removes containers, networks, orphans, named
+         * volumes and images, leaving nothing of the app in the
+         * engine. Bind-mounted files, .env and compose files are
+         * never touched. Start recreates everything from scratch.
+         */
+        public static bool composeWipe (string path, out string? detail, LogLineFunc? onLine = null) {
+            detail = null;
+            return ComposeService.runComposeCommand (path, "wipe", false, false, out detail, onLine);
         }
 
         /*

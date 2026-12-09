@@ -94,10 +94,8 @@ namespace Logic {
             var file = GLib.File.new_for_path(this.settings_path());
             if (!file.query_exists()) return;
             try {
-                uint8[] contentsRaw;
-                string etag;
-                file.load_contents(null, out contentsRaw, out etag);
-                string contents = (string) contentsRaw;
+                string contents;
+                GLib.FileUtils.get_contents (this.settings_path (), out contents);
                 contents = ComposeDeck.strip_jsonc_comments(contents);
                 var parser = new Json.Parser();
                 parser.load_from_data(contents, -1);

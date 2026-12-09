@@ -16,7 +16,7 @@ namespace Views {
         [GtkChild] private unowned Gtk.Label statusLabel;
         [GtkChild] private unowned Gtk.Label serviceLabel;
         [GtkChild] private unowned Gtk.Button startButton;
-        [GtkChild] private unowned Gtk.Button stopButton;
+        [GtkChild] private unowned Adw.SplitButton stopButton;
         [GtkChild] private unowned Gtk.Button restartButton;
         [GtkChild] private unowned Gtk.ToggleButton pinButton;
 
@@ -59,8 +59,29 @@ namespace Views {
 
             bool busy = Logic.Application.getState().actionInProgress;
             this.startButton.set_visible(!busy && !this.app.running);
-            this.stopButton.set_visible(!busy && this.app.running);
+            this.stopButton.set_visible(!busy && this.app.serviceCount > 0);
             this.restartButton.set_visible(!busy && this.app.running);
+
+            var stopActions = new GLib.SimpleActionGroup ();
+            var currentApp = this.app;
+            var down = new GLib.SimpleAction ("down", null);
+            down.activate.connect (() => {
+                Logic.ComposeDeck.downApp (currentApp);
+            });
+            stopActions.add_action (down);
+            var wipe = new GLib.SimpleAction ("wipe", null);
+            wipe.activate.connect (() => {
+                var dialog = new Views.WipeDialog (currentApp.name);
+                dialog.response.connect ((d, response) => {
+                    if (response == "wipe") {
+                        Logic.ComposeDeck.wipeApp (currentApp);
+                    }
+                    d.close ();
+                });
+                dialog.present (this);
+            });
+            stopActions.add_action (wipe);
+            this.insert_action_group ("stop", stopActions);
 
             this.startButton.clicked.connect(() => {
                 Logic.ComposeDeck.startApp(this.app);

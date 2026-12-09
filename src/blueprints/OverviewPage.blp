@@ -103,11 +103,14 @@ template $OverviewPage: Gtk.Box {
       css-classes: ["flat"];
     }
 
-    Gtk.Button stopAllButton {
+    Adw.SplitButton stopAllButton {
       label: "Stop all";
       hexpand: false;
       valign: center;
       css-classes: ["flat"];
+      tooltip-text: "Stops containers but keeps them for fast restart";
+      menu-model: stopAllMenu;
+      dropdown-tooltip: "More stop options";
     }
 
     Gtk.Button restartAllButton {
@@ -276,6 +279,15 @@ template $OverviewPage: Gtk.Box {
         css-classes: ["dim-label"];
         justify: center;
       }
+    }
+  }
+}
+
+menu stopAllMenu {
+  section {
+    item {
+      label: "Down all – remove containers and networks";
+      action: "stopall.down";
     }
   }
 }

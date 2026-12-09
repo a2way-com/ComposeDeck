@@ -49,8 +49,8 @@ namespace Views {
         }
 
         private void onSettingsClicked () {
-            var settings = new SettingsWindow (this.window);
-            settings.present ();
+            var settings = new SettingsWindow ();
+            settings.present (this.window);
         }
 
         private void onAboutClicked () {

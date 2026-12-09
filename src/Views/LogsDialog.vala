@@ -11,7 +11,7 @@ namespace Views {
 
     [GtkTemplate (ui = "/com/a2way/ComposeDeck/LogsDialog.ui")]
     [CCode (cname = "LogsDialog")]
-    public class LogsDialog : Adw.MessageDialog {
+    public class LogsDialog : Adw.AlertDialog {
         [GtkChild] private unowned Gtk.DropDown tailDrop;
         [GtkChild] private unowned Gtk.Button refreshButton;
         [GtkChild] private unowned Gtk.Button copyButton;
@@ -21,17 +21,20 @@ namespace Views {
         private string containerName;
         private string serviceName;
         private int logsGeneration = 0;
+        private Gtk.Window? dialogParent;
 
         public LogsDialog (string containerName, string serviceName, Gtk.Window? parentWindow = null) {
             this.containerName = containerName;
             this.serviceName = serviceName;
+            this.dialogParent = parentWindow;
 
-            this.set_transient_for (parentWindow);
             this.set_heading ("Logs — %s".printf (this.serviceName));
 
-            this.tailDrop.set_model (new Gtk.StringList (new string[] {
-                "200 lines", "1000 lines", "All"
-            }));
+            var tailModel = new Gtk.StringList (null);
+            tailModel.append ("200 lines");
+            tailModel.append ("1000 lines");
+            tailModel.append ("All");
+            this.tailDrop.set_model (tailModel);
             this.tailDrop.set_selected (0);
 
             this.refreshButton.clicked.connect (() => {
@@ -77,7 +80,7 @@ namespace Views {
             this.logsGeneration++;
             int generation = this.logsGeneration;
             this.logView.get_buffer ().set_text ("Loading logs...");
-            GLib.Thread.create<int> (() => {
+            new GLib.Thread<int> (null, () => {
                 string? logs = Logic.ComposeService.containerLogs (this.containerName, tail);
                 string text = logs != null && logs != "" ? logs : "No logs available.";
                 GLib.MainContext.default ().invoke (() => {
@@ -87,14 +90,14 @@ namespace Views {
                     return false;
                 });
                 return 0;
-            }, false);
+            });
         }
 
         private void saveLogsToFile () {
             var fileDialog = new Gtk.FileDialog ();
             fileDialog.set_title ("Save logs");
             fileDialog.set_initial_name ("%s-logs.txt".printf (this.serviceName));
-            fileDialog.save.begin (this.get_transient_for (), null, (source, result) => {
+            fileDialog.save.begin (this.dialogParent, null, (source, result) => {
                 try {
                     var file = fileDialog.save.end (result);
                     if (file == null) return;

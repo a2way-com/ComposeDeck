@@ -16,6 +16,16 @@ namespace Views {
         [GtkChild] private unowned Gtk.Box contentBox;
         [GtkChild] private unowned Adw.ToastOverlay toastOverlay;
 
+        /*
+         * gtk_style_context_add_provider_for_display() itself is still
+         * the documented way to install a display-wide CssProvider
+         * (see Gtk.CssProvider docs); only Vala's whole StyleContext
+         * class is marked deprecated, which misfires on this static.
+         * Call the C symbol directly to avoid that false positive.
+         */
+        [CCode (cname = "gtk_style_context_add_provider_for_display", cheader_filename = "gtk/gtk.h")]
+        private extern static void add_provider_for_display (Gdk.Display display, Gtk.StyleProvider provider, uint priority);
+
         private Logic.State state;
 
         public Sidebar sidebar { get; private set; }
@@ -43,11 +53,14 @@ namespace Views {
             // Style overview cards: background without hover highlight.
             var css = new Gtk.CssProvider();
             css.load_from_resource("/com/a2way/ComposeDeck/style.css");
-            Gtk.StyleContext.add_provider_for_display(
-                Gdk.Display.get_default(),
-                css,
-                Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 100
-            );
+            var display = Gdk.Display.get_default ();
+            if (display != null) {
+                Window.add_provider_for_display (
+                    display,
+                    css,
+                    Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 100
+                );
+            }
 
             this.sidebar = new Sidebar();
             this.contentArea = new ContentArea();

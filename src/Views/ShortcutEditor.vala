@@ -11,7 +11,7 @@ namespace Views {
 
     [GtkTemplate (ui = "/com/a2way/ComposeDeck/ShortcutEditor.ui")]
     [CCode (cname = "ShortcutEditor")]
-    public class ShortcutEditor : Adw.MessageDialog {
+    public class ShortcutEditor : Adw.AlertDialog {
         [GtkChild] private unowned Gtk.Entry nameEntry;
         [GtkChild] private unowned Gtk.Entry urlEntry;
         [GtkChild] private unowned Gtk.Entry iconEntry;
@@ -22,6 +22,7 @@ namespace Views {
 
         private string appName;
         private uint port;
+        private Gtk.Window? dialogParent;
 
         public static bool exists (string appName, uint port) {
             return GLib.File.new_for_path(ShortcutEditor.shortcutPath(appName, port)).query_exists();
@@ -37,6 +38,7 @@ namespace Views {
         public ShortcutEditor (string appName, uint port, Gtk.Window? parentWindow = null, string suggestedName = "", string suggestedUrl = "", string suggestedIcon = "", bool suggestedOwnBrowser = false) {
             this.appName = appName;
             this.port = port;
+            this.dialogParent = parentWindow;
 
             string defaultName = "%s — localhost:%u".printf(this.appName, this.port);
             string defaultUrl = "http://localhost:%u".printf(this.port);
@@ -50,10 +52,9 @@ namespace Views {
 
             if (exists) {
                 try {
-                    uint8[] raw;
-                    string etag;
-                    GLib.File.new_for_path(this.portShortcutPath()).load_contents(null, out raw, out etag);
-                    foreach (var line in ((string) raw).split ("\n")) {
+                    string rawText;
+                    GLib.FileUtils.get_contents (this.portShortcutPath (), out rawText);
+                    foreach (var line in rawText.split ("\n")) {
                         if (line.has_prefix("Name=")) {
                             name = line.substring(5).strip();
                         } else if (line.has_prefix("Icon=")) {
@@ -90,7 +91,6 @@ namespace Views {
                 resetOwnBrowser = ownBrowser;
             }
 
-            this.set_transient_for(parentWindow);
             this.set_heading(exists ? "Shortcut options" : "Add shortcut");
 
             this.nameEntry.set_text(name);
@@ -153,7 +153,7 @@ namespace Views {
             filters.append(filter);
             dialog.set_filters(filters);
 
-            dialog.open.begin(this.get_transient_for(), null, (source, result) => {
+            dialog.open.begin(this.dialogParent, null, (source, result) => {
                 try {
                     var file = dialog.open.end(result);
                     if (file != null) {
@@ -226,10 +226,8 @@ namespace Views {
                 var existing = GLib.File.new_for_path(path);
                 if (existing.query_exists()) {
                     try {
-                        uint8[] raw;
-                        string etag;
-                        existing.load_contents(null, out raw, out etag);
-                        string oldContent = (string) raw;
+                        string oldContent;
+                        GLib.FileUtils.get_contents (path, out oldContent);
                         if (oldContent.contains("--application-mode")) {
                             string oldName = "";
                             foreach (var line in oldContent.split("\n")) {
@@ -297,10 +295,8 @@ namespace Views {
             string name = "";
             bool profileMode = false;
             try {
-                uint8[] raw;
-                string etag;
-                file.load_contents(null, out raw, out etag);
-                string content = (string) raw;
+                string content;
+                GLib.FileUtils.get_contents (path, out content);
                 profileMode = content.contains("--application-mode");
                 foreach (var line in content.split("\n")) {
                     if (line.has_prefix("Name=")) {

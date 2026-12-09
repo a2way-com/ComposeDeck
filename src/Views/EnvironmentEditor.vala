@@ -143,17 +143,17 @@ namespace Views {
                 return;
             }
 
-            string[] labels = {};
+            var labelModel = new Gtk.StringList (null);
             for (int i = 0; i < this.exampleKeys.length; i++) {
                 string preview = this.exampleValues[i].strip ();
                 if (preview.length > 40) {
                     preview = preview.substring (0, 40) + "…";
                 }
-                labels += preview != ""
+                labelModel.append (preview != ""
                     ? "%s — %s".printf (this.exampleKeys[i], preview)
-                    : this.exampleKeys[i];
+                    : this.exampleKeys[i]);
             }
-            this.exampleDropDown.set_model (new Gtk.StringList (labels));
+            this.exampleDropDown.set_model (labelModel);
             this.exampleDropDown.set_selected (0);
             this.exampleBox.set_visible (true);
             this.updateExampleComment ();

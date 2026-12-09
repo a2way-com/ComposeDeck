@@ -264,10 +264,8 @@ namespace Logic {
             if (filePath == null) return fallback;
 
             try {
-                uint8[] raw;
-                string etag;
-                File.new_for_path(filePath).load_contents (null, out raw, out etag);
-                string text = (string) raw;
+                string text;
+                GLib.FileUtils.get_contents (filePath, out text);
                 foreach (var rawLine in text.split ("\n")) {
                     if (rawLine.length == 0) continue;
                     // Only top-level keys: no leading whitespace.
@@ -300,10 +298,8 @@ namespace Logic {
         private static GLib.List<string> scanFileServiceNames (string file) {
             var names = new GLib.List<string> ();
             try {
-                uint8[] raw;
-                string etag;
-                File.new_for_path (file).load_contents (null, out raw, out etag);
-                string text = (string) raw;
+                string text;
+                GLib.FileUtils.get_contents (file, out text);
                 bool inServices = false;
                 int serviceIndent = -1;
                 foreach (var line in text.split ("\n")) {
@@ -646,10 +642,8 @@ namespace Logic {
          */
         private static void parseComposeFileForEnrichment (string file, HashTable<string, string> env, HashTable<string, AppService> byName, HashTable<string, bool> livePorts) {
             try {
-                uint8[] raw;
-                string etag;
-                File.new_for_path (file).load_contents (null, out raw, out etag);
-                string text = (string) raw;
+                string text;
+                GLib.FileUtils.get_contents (file, out text);
                 bool inServices = false;
                 int serviceIndent = -1;
                 string? current = null;
@@ -954,10 +948,8 @@ namespace Logic {
             var files = new GLib.List<string> ();
             files.append (filePath);
             try {
-                uint8[] raw;
-                string etag;
-                File.new_for_path (filePath).load_contents (null, out raw, out etag);
-                string text = (string) raw;
+                string text;
+                GLib.FileUtils.get_contents (filePath, out text);
                 bool inInclude = false;
                 foreach (var line in text.split ("\n")) {
                     if (line.length == 0) continue;
@@ -1244,14 +1236,13 @@ namespace Logic {
                     if (!entry.has_prefix ("composedeck-") || !entry.has_suffix (".desktop")) continue;
                     string path = dirPath + "/" + entry;
                     if (path == excludePath) continue;
-                    uint8[] raw;
-                    string etag;
+                    string rawText;
                     try {
-                        File.new_for_path (path).load_contents (null, out raw, out etag);
+                        GLib.FileUtils.get_contents (path, out rawText);
                     } catch (Error e) {
                         continue;
                     }
-                    foreach (var line in ((string) raw).split ("\n")) {
+                    foreach (var line in rawText.split ("\n")) {
                         if (line.has_prefix ("Name=") && line.substring (5).strip () == name) {
                             return true;
                         }
@@ -1276,14 +1267,13 @@ namespace Logic {
                     if (!entry.has_prefix ("composedeck-") || !entry.has_suffix (".desktop")) continue;
                     string path = dirPath + "/" + entry;
                     if (path == excludePath) continue;
-                    uint8[] raw;
-                    string etag;
+                    string rawText;
                     try {
-                        File.new_for_path (path).load_contents (null, out raw, out etag);
+                        GLib.FileUtils.get_contents (path, out rawText);
                     } catch (Error e) {
                         continue;
                     }
-                    string other = (string) raw;
+                    string other = rawText;
                     if (!other.contains ("X-ComposeDeck-OpenInOwnBrowser=true")) continue;
                     if (!other.contains ("--application-mode")) continue;
                     foreach (var line in other.split ("\n")) {
@@ -1448,14 +1438,13 @@ namespace Logic {
                     if (!entry.has_prefix ("composedeck-") || !entry.has_suffix (".desktop")) continue;
                     string path = dirPath + "/" + entry;
 
-                    uint8[] raw;
-                    string etag;
+                    string rawText;
                     try {
-                        File.new_for_path (path).load_contents (null, out raw, out etag);
+                        GLib.FileUtils.get_contents (path, out rawText);
                     } catch (Error e) {
                         continue;
                     }
-                    string content = (string) raw;
+                    string content = rawText;
                     if (!content.contains ("X-ComposeDeck-OpenInOwnBrowser=true")) continue;
 
                     string name = "";
@@ -1565,31 +1554,31 @@ namespace Logic {
             ComposeDeck.refreshInProgress = true;
             ComposeDeck.refreshMutex.unlock ();
 
-            GLib.Thread.create<int> (() => {
-                var failedPaths = new HashTable<string, bool> (str_hash, str_equal);
-                List<ComposeApp> apps;
-                bool reachable = ComposeDeck.fetchApps (out apps, failedPaths);
+            new GLib.Thread<int> (null, () => {
+                    var failedPaths = new HashTable<string, bool> (str_hash, str_equal);
+                    List<ComposeApp> apps;
+                    bool reachable = ComposeDeck.fetchApps (out apps, failedPaths);
 
-                bool scheduleAgain = false;
-                GLib.MainContext.default ().invoke (() => {
-                    ComposeDeck.applyApps ((owned) apps, failedPaths, reachable);
-                    ComposeDeck.state.changed ();
+                    bool scheduleAgain = false;
+                    GLib.MainContext.default ().invoke (() => {
+                        ComposeDeck.applyApps ((owned) apps, failedPaths, reachable);
+                        ComposeDeck.state.changed ();
 
-                    ComposeDeck.refreshMutex.lock ();
-                    if (ComposeDeck.refreshQueued) {
-                        ComposeDeck.refreshQueued = false;
-                        scheduleAgain = true;
-                    }
-                    ComposeDeck.refreshInProgress = false;
-                    ComposeDeck.refreshMutex.unlock ();
+                        ComposeDeck.refreshMutex.lock ();
+                        if (ComposeDeck.refreshQueued) {
+                            ComposeDeck.refreshQueued = false;
+                            scheduleAgain = true;
+                        }
+                        ComposeDeck.refreshInProgress = false;
+                        ComposeDeck.refreshMutex.unlock ();
 
-                    if (scheduleAgain) {
-                        ComposeDeck.discoverApps ();
-                    }
-                    return false;
-                });
-                return 0;
-            }, false);
+                        if (scheduleAgain) {
+                            ComposeDeck.discoverApps ();
+                        }
+                        return false;
+                    });
+                    return 0;
+            });
         }
 
         /*
@@ -1697,7 +1686,7 @@ namespace Logic {
             ComposeDeck.beginAppAction ("Starting %s…".printf (appName), appName);
 
             int64 startedAt = GLib.get_monotonic_time();
-            GLib.Thread.create<int> (() => {
+            new GLib.Thread<int> (null, () => {
                 var failed = new List<string> ();
                 bool changed = false;
                 var logger = ComposeDeck.makeLogger ();
@@ -1738,16 +1727,21 @@ namespace Logic {
                 string? failureDetail = composeDetail != null ? composeDetail : apiDetail;
                 ComposeDeck.finishAppAction (startedAt, ComposeDeck.withDetail (ComposeDeck.formatFailures ("start", failed), failureDetail), success);
                 return 0;
-            }, false);
+            });
         }
 
+        /*
+         * Stops an app's containers but keeps them, their networks and
+         * other resources for a fast restart. This is the "pause"
+         * side of Stop; downApp is the "remove" side.
+         */
         public static void stopApp (ComposeApp app) {
             if (ComposeDeck.state.actionInProgress) return;
             string appName = app.name;
             ComposeDeck.beginAppAction ("Stopping %s…".printf (appName), appName);
 
             int64 startedAt = GLib.get_monotonic_time();
-            GLib.Thread.create<int> (() => {
+            new GLib.Thread<int> (null, () => {
                 var failed = new List<string> ();
                 string? apiDetail = null;
                 bool changed = false;
@@ -1769,7 +1763,64 @@ namespace Logic {
                 string? success = changed ? "Stopped %s".printf (appName) : null;
                 ComposeDeck.finishAppAction (startedAt, ComposeDeck.withDetail (ComposeDeck.formatFailures ("stop", failed), apiDetail), success);
                 return 0;
-            }, false);
+            });
+        }
+
+        /*
+         * Takes an app down: compose down --remove-orphans removes its
+         * containers and networks (volumes are kept). Start recreates
+         * them from the compose file via compose up.
+         */
+        public static void downApp (ComposeApp app) {
+            if (ComposeDeck.state.actionInProgress) return;
+            string appName = app.name;
+            string appPath = app.path;
+            ComposeDeck.beginAppAction ("Taking down %s…".printf (appName), appName);
+
+            int64 startedAt = GLib.get_monotonic_time();
+            new GLib.Thread<int> (null, () => {
+                ComposeDeck.pushLog ("Taking down %s via compose…".printf (appName));
+                var logger = ComposeDeck.makeLogger ();
+                string? detail = null;
+                bool tookDown = ComposeService.composeDown (appPath, out detail, logger);
+                string? error = tookDown
+                    ? null
+                    : ComposeDeck.withDetail ("Failed to take down %s".printf (appName), detail);
+                string? success = tookDown
+                    ? "Took down %s".printf (appName)
+                    : null;
+                ComposeDeck.finishAppAction (startedAt, error, success);
+                return 0;
+            });
+        }
+
+        /*
+         * Wipes an app (WipeDialog confirms first): compose down
+         * --volumes --rmi all removes its containers, networks,
+         * named volumes and images, leaving nothing in the engine.
+         * Start recreates it from scratch.
+         */
+        public static void wipeApp (ComposeApp app) {
+            if (ComposeDeck.state.actionInProgress) return;
+            string appName = app.name;
+            string appPath = app.path;
+            ComposeDeck.beginAppAction ("Wiping %s…".printf (appName), appName);
+
+            int64 startedAt = GLib.get_monotonic_time();
+            new GLib.Thread<int> (null, () => {
+                ComposeDeck.pushLog ("Wiping %s via compose (removes containers, volumes and images)…".printf (appName));
+                var logger = ComposeDeck.makeLogger ();
+                string? detail = null;
+                bool wiped = ComposeService.composeWipe (appPath, out detail, logger);
+                string? error = wiped
+                    ? null
+                    : ComposeDeck.withDetail ("Failed to wipe %s".printf (appName), detail);
+                string? success = wiped
+                    ? "Wiped %s".printf (appName)
+                    : null;
+                ComposeDeck.finishAppAction (startedAt, error, success);
+                return 0;
+            });
         }
 
         public static void restartApp (ComposeApp app) {
@@ -1779,7 +1830,7 @@ namespace Logic {
             ComposeDeck.beginAppAction ("Restarting %s…".printf (appName), appName);
 
             int64 startedAt = GLib.get_monotonic_time();
-            GLib.Thread.create<int> (() => {
+            new GLib.Thread<int> (null, () => {
                 var failed = new List<string> ();
                 bool changed = false;
                 var logger = ComposeDeck.makeLogger ();
@@ -1817,7 +1868,7 @@ namespace Logic {
                 string? failureDetail = composeDetail != null ? composeDetail : apiDetail;
                 ComposeDeck.finishAppAction (startedAt, ComposeDeck.withDetail (ComposeDeck.formatFailures ("restart", failed), failureDetail), success);
                 return 0;
-            }, false);
+            });
         }
 
         /*
@@ -1832,7 +1883,7 @@ namespace Logic {
             ComposeDeck.beginAppAction ("Recreating %s…".printf (appName), appName);
 
             int64 startedAt = GLib.get_monotonic_time();
-            GLib.Thread.create<int> (() => {
+            new GLib.Thread<int> (null, () => {
                 ComposeDeck.pushLog ("Recreating %s via compose…".printf (appName));
                 var logger = ComposeDeck.makeLogger ();
                 string? detail = null;
@@ -1845,7 +1896,7 @@ namespace Logic {
                     : null;
                 ComposeDeck.finishAppAction (startedAt, error, success);
                 return 0;
-            }, false);
+            });
         }
 
         /*
@@ -1859,7 +1910,7 @@ namespace Logic {
             ComposeDeck.beginAppAction ("Rebuilding %s…".printf (appName), appName);
 
             int64 startedAt = GLib.get_monotonic_time();
-            GLib.Thread.create<int> (() => {
+            new GLib.Thread<int> (null, () => {
                 ComposeDeck.pushLog ("Rebuilding %s via compose (this can take a while)…".printf (appName));
                 var logger = ComposeDeck.makeLogger ();
                 string? detail = null;
@@ -1872,7 +1923,7 @@ namespace Logic {
                     : null;
                 ComposeDeck.finishAppAction (startedAt, error, success);
                 return 0;
-            }, false);
+            });
         }
 
         /*
@@ -1886,7 +1937,7 @@ namespace Logic {
             ComposeDeck.beginAppAction ("Restarting %s from scratch…".printf (appName), appName);
 
             int64 startedAt = GLib.get_monotonic_time();
-            GLib.Thread.create<int> (() => {
+            new GLib.Thread<int> (null, () => {
                 ComposeDeck.pushLog ("Tearing down %s…".printf (appName));
                 var logger = ComposeDeck.makeLogger ();
                 string? detail = null;
@@ -1899,7 +1950,7 @@ namespace Logic {
                     : null;
                 ComposeDeck.finishAppAction (startedAt, error, success);
                 return 0;
-            }, false);
+            });
         }
 
         /*
@@ -1956,7 +2007,7 @@ namespace Logic {
             ComposeDeck.beginAppAction ("Removing orphans from %s…".printf (appName), appName);
 
             int64 startedAt = GLib.get_monotonic_time();
-            GLib.Thread.create<int> (() => {
+            new GLib.Thread<int> (null, () => {
                 ComposeDeck.pushLog ("Checking %s for orphan containers…".printf (appName));
                 var failed = new List<string> ();
                 int removed = 0;
@@ -2015,7 +2066,7 @@ namespace Logic {
                 }
                 ComposeDeck.finishAppAction(startedAt, error, success);
                 return 0;
-            }, false);
+            });
         }
 
         /*
@@ -2080,7 +2131,7 @@ namespace Logic {
             ComposeDeck.beginAppAction ("Allocating ports for %s…".printf (appName), appName);
 
             int64 startedAt = GLib.get_monotonic_time();
-            GLib.Thread.create<int> (() => {
+            new GLib.Thread<int> (null, () => {
                 ComposeDeck.pushLog ("Scanning ports for %s…".printf (appName));
                 string? error = null;
                 string? success = null;
@@ -2236,7 +2287,7 @@ namespace Logic {
                 }
                 ComposeDeck.finishAppAction (startedAt, error, success);
                 return 0;
-            }, false);
+            });
         }
 
         public static void startAllApps () {
@@ -2244,7 +2295,7 @@ namespace Logic {
             ComposeDeck.beginAppAction ("Starting all apps…", "");
 
             int64 startedAt = GLib.get_monotonic_time();
-            GLib.Thread.create<int> (() => {
+            new GLib.Thread<int> (null, () => {
                 var failed = new List<string> ();
                 string? firstDetail = null;
                 int affected = 0;
@@ -2293,7 +2344,7 @@ namespace Logic {
                     : null;
                 ComposeDeck.finishAppAction (startedAt, ComposeDeck.withDetail (ComposeDeck.formatFailures ("start", failed), firstDetail), success);
                 return 0;
-            }, false);
+            });
         }
 
         public static void stopAllApps () {
@@ -2301,7 +2352,7 @@ namespace Logic {
             ComposeDeck.beginAppAction ("Stopping all apps…", "");
 
             int64 startedAt = GLib.get_monotonic_time();
-            GLib.Thread.create<int> (() => {
+            new GLib.Thread<int> (null, () => {
                 var failed = new List<string> ();
                 string? firstDetail = null;
                 int affected = 0;
@@ -2326,7 +2377,43 @@ namespace Logic {
                     : null;
                 ComposeDeck.finishAppAction (startedAt, ComposeDeck.withDetail (ComposeDeck.formatFailures ("stop", failed), firstDetail), success);
                 return 0;
-            }, false);
+            });
+        }
+
+        public static void downAllApps () {
+            if (ComposeDeck.state.actionInProgress) return;
+            ComposeDeck.beginAppAction ("Taking down all apps…", "");
+
+            int64 startedAt = GLib.get_monotonic_time();
+            new GLib.Thread<int> (null, () => {
+                var failed = new List<string> ();
+                string? firstDetail = null;
+                int affected = 0;
+                var logger = ComposeDeck.makeLogger ();
+                foreach (var app in ComposeDeck.state.apps) {
+                    bool hasContainers = false;
+                    foreach (var service in app.services) {
+                        if (service.containerName != "") {
+                            hasContainers = true;
+                            break;
+                        }
+                    }
+                    if (!hasContainers) continue;
+                    ComposeDeck.pushLog ("Taking down %s via compose…".printf (app.name));
+                    string? detail = null;
+                    if (ComposeService.composeDown (app.path, out detail, logger)) {
+                        affected++;
+                    } else {
+                        failed.append (app.name);
+                        if (firstDetail == null) firstDetail = detail;
+                    }
+                }
+                string? success = affected > 0
+                    ? "Took down %d app%s".printf (affected, affected == 1 ? "" : "s")
+                    : null;
+                ComposeDeck.finishAppAction (startedAt, ComposeDeck.withDetail (ComposeDeck.formatFailures ("take down", failed), firstDetail), success);
+                return 0;
+            });
         }
 
         public static void restartAllApps () {
@@ -2334,7 +2421,7 @@ namespace Logic {
             ComposeDeck.beginAppAction ("Restarting all apps…", "");
 
             int64 startedAt = GLib.get_monotonic_time();
-            GLib.Thread.create<int> (() => {
+            new GLib.Thread<int> (null, () => {
                 var failed = new List<string> ();
                 string? firstDetail = null;
                 int affected = 0;
@@ -2379,7 +2466,7 @@ namespace Logic {
                     : null;
                 ComposeDeck.finishAppAction (startedAt, ComposeDeck.withDetail (ComposeDeck.formatFailures ("restart", failed), firstDetail), success);
                 return 0;
-            }, false);
+            });
         }
 
 

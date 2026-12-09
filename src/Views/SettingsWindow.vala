@@ -10,7 +10,7 @@ namespace Views {
 
     [GtkTemplate (ui = "/com/a2way/ComposeDeck/SettingsWindow.ui")]
     [CCode (cname = "SettingsWindow")]
-    public class SettingsWindow : Adw.PreferencesWindow {
+    public class SettingsWindow : Adw.PreferencesDialog {
         [GtkChild] private unowned Gtk.Entry appsEntry;
         [GtkChild] private unowned Gtk.Button resetButton;
         [GtkChild] private unowned Adw.ComboRow intervalRow;
@@ -25,9 +25,8 @@ namespace Views {
         private string[] engineValues = { "auto", "podman", "docker" };
         private string[] fallbackValues = { "docker.io", "quay.io", "ghcr.io", "custom", "" };
 
-        public SettingsWindow (Gtk.Window? parentWindow) {
+        public SettingsWindow () {
             this.state = Logic.Application.getState();
-            this.set_transient_for (parentWindow);
 
             this.appsEntry.set_text (this.state.appsDir);
             this.appsEntry.notify["text"].connect (() => {
@@ -40,9 +39,12 @@ namespace Views {
             this.setupEngineRow ();
             this.setupFallbackRow ();
 
-            this.intervalRow.set_model (new Gtk.StringList (new string[] {
-                "5 seconds", "10 seconds", "30 seconds", "60 seconds"
-            }));
+            var intervalModel = new Gtk.StringList (null);
+            intervalModel.append ("5 seconds");
+            intervalModel.append ("10 seconds");
+            intervalModel.append ("30 seconds");
+            intervalModel.append ("60 seconds");
+            this.intervalRow.set_model (intervalModel);
             int selectedIndex = 1;
             for (int i = 0; i < this.intervalValues.length; i++) {
                 if (this.intervalValues[i] == this.state.refreshInterval) selectedIndex = i;
@@ -75,9 +77,11 @@ namespace Views {
         }
 
         private void setupEngineRow () {
-            this.engineRow.set_model (new Gtk.StringList (new string[] {
-                "Auto-detect", "Podman", "Docker"
-            }));
+            var engineModel = new Gtk.StringList (null);
+            engineModel.append ("Auto-detect");
+            engineModel.append ("Podman");
+            engineModel.append ("Docker");
+            this.engineRow.set_model (engineModel);
             int selected = 0;
             for (int i = 0; i < this.engineValues.length; i++) {
                 if (this.engineValues[i] == this.state.containerEngine) selected = i;
@@ -92,9 +96,13 @@ namespace Views {
         }
 
         private void setupFallbackRow () {
-            this.fallbackRow.set_model (new Gtk.StringList (new string[] {
-                "Docker Hub (docker.io)", "Quay.io", "GitHub (ghcr.io)", "Custom…", "Off"
-            }));
+            var fallbackModel = new Gtk.StringList (null);
+            fallbackModel.append ("Docker Hub (docker.io)");
+            fallbackModel.append ("Quay.io");
+            fallbackModel.append ("GitHub (ghcr.io)");
+            fallbackModel.append ("Custom…");
+            fallbackModel.append ("Off");
+            this.fallbackRow.set_model (fallbackModel);
 
             string current = this.state.shortNameFallback;
             int selected = 0;

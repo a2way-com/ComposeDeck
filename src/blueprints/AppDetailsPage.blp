@@ -3,17 +3,30 @@ using Adw 1;
 
 template $AppDetailsPage: Gtk.Box {
   orientation: vertical;
-  spacing: 12;
-  margin-top: 36;
-  margin-bottom: 36;
-  margin-start: 48;
-  margin-end: 48;
+  margin-top: 24;
+  margin-bottom: 24;
+  margin-start: 12;
+  margin-end: 12;
   halign: fill;
   hexpand: true;
   valign: start;
   visible: false;
 
-  Adw.PreferencesGroup {
+  Adw.Clamp {
+    maximum-size: 800;
+    tightening-threshold: 600;
+    halign: fill;
+    hexpand: true;
+    valign: start;
+
+    Gtk.Box {
+      orientation: vertical;
+      spacing: 12;
+      halign: fill;
+      hexpand: true;
+      valign: start;
+
+      Adw.PreferencesGroup {
 
     Adw.ActionRow pathRow {
       title: "Path";
@@ -114,25 +127,17 @@ template $AppDetailsPage: Gtk.Box {
           };
         }
 
-        Gtk.Button stopButton {
+        Adw.SplitButton stopButton {
           hexpand: false;
           valign: center;
           css-classes: ["flat"];
+          label: "Stop";
+          icon-name: "media-playback-stop-symbolic";
+          tooltip-text: "Stops containers but keeps them for fast restart";
+          menu-model: stopMenu;
+          dropdown-tooltip: "More stop options";
           margin-top: 6;
           margin-bottom: 6;
-          child: Gtk.Box {
-            orientation: horizontal;
-            spacing: 6;
-            halign: center;
-            valign: center;
-            Gtk.Image {
-              icon-name: "media-playback-stop-symbolic";
-              pixel-size: 16;
-            }
-            Gtk.Label {
-              label: "Stop";
-            }
-          };
         }
 
         Adw.SplitButton restartButton {
@@ -301,6 +306,22 @@ template $AppDetailsPage: Gtk.Box {
           margin-bottom: 6;
         }
       }
+    }
+  }
+    }
+  }
+}
+
+menu stopMenu {
+  section {
+    item {
+      label: "Down – remove containers and networks";
+      action: "stop.down";
+    }
+
+    item {
+      label: "Wipe – remove containers, volumes and images";
+      action: "stop.wipe";
     }
   }
 }

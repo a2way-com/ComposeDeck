@@ -62,10 +62,9 @@ namespace Logic {
             if (!file.query_exists ()) return document;
 
             try {
-                uint8[] raw;
-                string etag;
-                file.load_contents (null, out raw, out etag);
-                document.parse ((string) raw);
+                string text;
+                GLib.FileUtils.get_contents (path, out text);
+                document.parse (text);
             } catch (Error e) {
                 error = e.message;
             }

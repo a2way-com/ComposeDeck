@@ -19,7 +19,7 @@ namespace Views {
         [GtkChild] private unowned Gtk.Label stoppedValue;
         [GtkChild] private unowned Gtk.Label partialValue;
         [GtkChild] private unowned Gtk.Button startAllButton;
-        [GtkChild] private unowned Gtk.Button stopAllButton;
+        [GtkChild] private unowned Adw.SplitButton stopAllButton;
         [GtkChild] private unowned Gtk.Button restartAllButton;
         [GtkChild] private unowned Adw.Spinner bulkSpinner;
         [GtkChild] private unowned Gtk.ToggleButton allFilter;
@@ -42,14 +42,18 @@ namespace Views {
         private Logic.State state;
         private List<Views.OverviewCard> cards = new List<Views.OverviewCard> ();
         private string activeFilter = "all";
+        private bool progressStick = true;
+        private bool progressAdjusting = false;
 
         public OverviewPage () {
             this.state = Logic.Application.getState();
             this.state.changed.connect(this.render);
             this.state.action_log_changed.connect(this.renderProgressLog);
+            this.progressScroll.get_vadjustment ().value_changed.connect (this.onProgressScrollChanged);
             this.startAllButton.clicked.connect(this.onStartAllClicked);
             this.stopAllButton.clicked.connect(this.onStopAllClicked);
             this.restartAllButton.clicked.connect(this.onRestartAllClicked);
+            this.setupStopAllActions ();
             this.progressCopyButton.clicked.connect(this.onProgressCopyClicked);
             this.progressDismissButton.clicked.connect(this.onProgressDismissClicked);
             this.engineBanner.button_clicked.connect(() => Logic.ComposeDeck.discoverApps ());
@@ -176,14 +180,21 @@ namespace Views {
 
         private void updateBulkButtons () {
             bool hasStopped = false;
-            bool hasRunning = false;
+            bool hasContainers = false;
             foreach (var app in this.state.apps) {
                 if (app.serviceCount > 0 && app.runningCount < app.serviceCount) hasStopped = true;
-                if (app.runningCount > 0) hasRunning = true;
+                if (!hasContainers) {
+                    foreach (var service in app.services) {
+                        if (service.containerName != "") {
+                            hasContainers = true;
+                            break;
+                        }
+                    }
+                }
             }
             bool reachable = this.state.engineReachable;
             this.startAllButton.set_visible(!this.state.actionInProgress && reachable && hasStopped);
-            this.stopAllButton.set_visible(!this.state.actionInProgress && reachable && hasRunning);
+            this.stopAllButton.set_visible(!this.state.actionInProgress && reachable && hasContainers);
             this.restartAllButton.set_visible(!this.state.actionInProgress && reachable && this.state.apps.length() > 0);
             this.bulkSpinner.set_visible(this.state.actionInProgress);
         }
@@ -210,14 +221,65 @@ namespace Views {
             } else {
                 this.progressTitle.set_text (title);
             }
-            this.progressView.get_buffer ().set_text (
-                this.state.actionLog != "" ? this.state.actionLog : "Starting…", -1);
+            string newText = this.state.actionLog != "" ? this.state.actionLog : "Starting…";
             var buffer = this.progressView.get_buffer ();
-            Gtk.TextIter end;
-            buffer.get_end_iter (out end);
-            var mark = buffer.create_mark (null, end, false);
-            this.progressView.scroll_to_mark (mark, 0.0, true, 0.0, 1.0);
+            Gtk.TextIter startIter, endIter;
+            buffer.get_start_iter (out startIter);
+            buffer.get_end_iter (out endIter);
+            string current = buffer.get_text (startIter, endIter, false);
+            if (current != newText) {
+                // Sticky tail-follow: a fresh log always starts at the
+                // bottom; afterwards only the user's own scrolling flips
+                // between following and staying put, so a mistimed scroll
+                // can never strand the view at the top.
+                bool fresh = current == "" || current == "Starting…" ||
+                    (newText.length < current.length && !newText.has_prefix (current));
+                if (fresh) this.progressStick = true;
+                bool canAppend = current != "" && newText.has_prefix (current);
+                this.progressAdjusting = true;
+                if (canAppend) {
+                    Gtk.TextIter end;
+                    buffer.get_end_iter (out end);
+                    buffer.insert (ref end, newText.substring (current.length), -1);
+                } else {
+                    buffer.set_text (newText, -1);
+                }
+                if (this.progressStick) {
+                    Gtk.TextIter e;
+                    buffer.get_end_iter (out e);
+                    this.progressView.scroll_to_iter (e, 0.0, true, 0.0, 1.0);
+                }
+                this.progressAdjusting = false;
+                bool stick = this.progressStick;
+                double restore = this.progressScroll.get_vadjustment ().get_value ();
+                GLib.Idle.add (() => {
+                    this.progressAdjusting = true;
+                    var a = this.progressScroll.get_vadjustment ();
+                    if (stick) {
+                        Gtk.TextIter e2;
+                        buffer.get_end_iter (out e2);
+                        this.progressView.scroll_to_iter (e2, 0.0, true, 0.0, 1.0);
+                        a.set_value (double.max (a.get_upper () - a.get_page_size (), 0));
+                    } else {
+                        double maxPos = double.max (a.get_upper () - a.get_page_size (), 0);
+                        a.set_value (double.min (restore, maxPos));
+                    }
+                    this.progressAdjusting = false;
+                    return GLib.Source.REMOVE;
+                });
+            }
             this.progressDismissButton.set_visible (!this.state.actionInProgress);
+        }
+
+        /*
+         * Remembers whether the user is parked at the bottom of the
+         * progress log. Programmatic scrolls are guarded out, so only
+         * the user's own scrolling flips tail-follow on and off.
+         */
+        private void onProgressScrollChanged () {
+            if (this.progressAdjusting) return;
+            var adj = this.progressScroll.get_vadjustment ();
+            this.progressStick = adj.get_value () >= adj.get_upper () - adj.get_page_size () - 8.0;
         }
 
         private void onProgressCopyClicked () {
@@ -363,6 +425,16 @@ namespace Views {
 
         private void onStopAllClicked () {
             Logic.ComposeDeck.stopAllApps();
+        }
+
+        private void setupStopAllActions () {
+            var actions = new GLib.SimpleActionGroup ();
+            var down = new GLib.SimpleAction ("down", null);
+            down.activate.connect (() => {
+                Logic.ComposeDeck.downAllApps ();
+            });
+            actions.add_action (down);
+            this.insert_action_group ("stopall", actions);
         }
 
         private void onRestartAllClicked () {

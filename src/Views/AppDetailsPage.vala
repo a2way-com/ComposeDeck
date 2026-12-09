@@ -23,7 +23,7 @@ namespace Views {
         [GtkChild] private unowned Gtk.Button pathCopyButton;
         [GtkChild] private unowned Gtk.Button composeButton;
         [GtkChild] private unowned Gtk.Button startButton;
-        [GtkChild] private unowned Gtk.Button stopButton;
+        [GtkChild] private unowned Adw.SplitButton stopButton;
         [GtkChild] private unowned Adw.SplitButton restartButton;
         [GtkChild] private unowned Gtk.Button orphanButton;
         [GtkChild] private unowned Gtk.Button allocateButton;
@@ -43,13 +43,17 @@ namespace Views {
 
         private Logic.State state;
         private GLib.SimpleActionGroup restartActions;
+        private GLib.SimpleActionGroup stopActions;
         private List<Adw.PreferencesGroup> serviceGroups = new List<Adw.PreferencesGroup> ();
         private List<Adw.PreferencesRow> shortcutRows = new List<Adw.PreferencesRow> ();
+        private bool progressStick = true;
+        private bool progressAdjusting = false;
 
         public AppDetailsPage () {
             this.state = Logic.Application.getState();
             this.state.changed.connect(this.render);
             this.state.action_log_changed.connect(this.renderProgressLog);
+            this.progressScroll.get_vadjustment ().value_changed.connect (this.onProgressScrollChanged);
             this.openButton.clicked.connect(this.onOpenDirClicked);
             this.pathCopyButton.clicked.connect(this.onPathCopyClicked);
             this.composeButton.clicked.connect(this.onComposeClicked);
@@ -64,6 +68,7 @@ namespace Views {
             this.progressDismissButton.clicked.connect(this.onProgressDismissClicked);
 
             this.setupRestartActions ();
+            this.setupStopActions ();
             this.render();
         }
 
@@ -118,9 +123,15 @@ namespace Views {
                 }
             }
 
+            // The Stop split stays visible whenever services are declared,
+            // not just while containers exist: volumes and images are
+            // invisible to discovery, so after a Down the app looks empty
+            // but Wipe must stay reachable. compose down on an empty
+            // project is a harmless no-op, as is main Stop with nothing
+            // running.
             bool busy = this.state.actionInProgress;
             this.startButton.set_visible(!busy && !selected.running);
-            this.stopButton.set_visible(!busy && selected.running);
+            this.stopButton.set_visible(!busy && selected.serviceCount > 0);
             this.restartButton.set_visible(!busy && selected.running);
             this.orphanButton.set_visible(!busy && selected.orphanCount > 0);
             this.allocateButton.set_visible(!busy && Logic.ComposeDeck.appHasPortVars(selected));
@@ -190,18 +201,65 @@ namespace Views {
             }
             this.progressTitleRow.set_subtitle (summary);
 
-            this.progressView.get_buffer ().set_text (
-                this.state.actionLog != "" ? this.state.actionLog : "Starting…", -1);
-            this.scrollProgressToEnd ();
+            string newText = this.state.actionLog != "" ? this.state.actionLog : "Starting…";
+            var buffer = this.progressView.get_buffer ();
+            Gtk.TextIter startIter, endIter;
+            buffer.get_start_iter (out startIter);
+            buffer.get_end_iter (out endIter);
+            string current = buffer.get_text (startIter, endIter, false);
+            if (current != newText) {
+                // Sticky tail-follow: a fresh log always starts at the
+                // bottom; afterwards only the user's own scrolling flips
+                // between following and staying put, so a mistimed scroll
+                // can never strand the view at the top.
+                bool fresh = current == "" || current == "Starting…" ||
+                    (newText.length < current.length && !newText.has_prefix (current));
+                if (fresh) this.progressStick = true;
+                bool canAppend = current != "" && newText.has_prefix (current);
+                this.progressAdjusting = true;
+                if (canAppend) {
+                    Gtk.TextIter end;
+                    buffer.get_end_iter (out end);
+                    buffer.insert (ref end, newText.substring (current.length), -1);
+                } else {
+                    buffer.set_text (newText, -1);
+                }
+                if (this.progressStick) {
+                    Gtk.TextIter e;
+                    buffer.get_end_iter (out e);
+                    this.progressView.scroll_to_iter (e, 0.0, true, 0.0, 1.0);
+                }
+                this.progressAdjusting = false;
+                bool stick = this.progressStick;
+                double restore = this.progressScroll.get_vadjustment ().get_value ();
+                GLib.Idle.add (() => {
+                    this.progressAdjusting = true;
+                    var a = this.progressScroll.get_vadjustment ();
+                    if (stick) {
+                        Gtk.TextIter e2;
+                        buffer.get_end_iter (out e2);
+                        this.progressView.scroll_to_iter (e2, 0.0, true, 0.0, 1.0);
+                        a.set_value (double.max (a.get_upper () - a.get_page_size (), 0));
+                    } else {
+                        double maxPos = double.max (a.get_upper () - a.get_page_size (), 0);
+                        a.set_value (double.min (restore, maxPos));
+                    }
+                    this.progressAdjusting = false;
+                    return GLib.Source.REMOVE;
+                });
+            }
             this.progressDismissButton.set_visible (!this.state.actionInProgress);
         }
 
-        private void scrollProgressToEnd () {
-            var buffer = this.progressView.get_buffer ();
-            Gtk.TextIter end;
-            buffer.get_end_iter (out end);
-            var mark = buffer.create_mark (null, end, false);
-            this.progressView.scroll_to_mark (mark, 0.0, true, 0.0, 1.0);
+        /*
+         * Remembers whether the user is parked at the bottom of the
+         * progress log. Programmatic scrolls are guarded out, so only
+         * the user's own scrolling flips tail-follow on and off.
+         */
+        private void onProgressScrollChanged () {
+            if (this.progressAdjusting) return;
+            var adj = this.progressScroll.get_vadjustment ();
+            this.progressStick = adj.get_value () >= adj.get_upper () - adj.get_page_size () - 8.0;
         }
 
         private void onProgressCopyClicked () {
@@ -251,7 +309,7 @@ namespace Views {
                 var row = new Views.ShortcutRow(shortcut);
                 row.change_requested.connect(() => {
                     var dialog = new Views.ShortcutEditor(app.name, shortcut.port, this.get_toplevel_window());
-                    dialog.present();
+                    dialog.present(this);
                 });
                 row.open_requested.connect(() => this.launchShortcut(shortcut));
                 this.shortcutsGroup.add(row);
@@ -333,7 +391,7 @@ namespace Views {
             var selected = this.state.selectedApp;
             if (selected == null) return;
             var dialog = new Views.EnvironmentEditor (selected);
-            dialog.present (this.get_toplevel_window ());
+            dialog.present (this);
         }
 
         private Gtk.Window? get_toplevel_window () {
@@ -360,6 +418,46 @@ namespace Views {
             var selected = this.state.selectedApp;
             if (selected == null) return;
             Logic.ComposeDeck.restartApp(selected);
+        }
+
+        /*
+         * Builds the stop menu attached to the Stop split button.
+         * The button itself keeps the fast container stop (pause);
+         * Down removes containers and networks via compose down,
+         * Wipe removes containers, volumes and images via compose wipe.
+         */
+        private void setupStopActions () {
+            this.stopActions = new GLib.SimpleActionGroup ();
+
+            var down = new GLib.SimpleAction ("down", null);
+            down.activate.connect (this.onDownActivated);
+            this.stopActions.add_action (down);
+
+            var wipe = new GLib.SimpleAction ("wipe", null);
+            wipe.activate.connect (this.onWipeActivated);
+            this.stopActions.add_action (wipe);
+
+            this.insert_action_group ("stop", this.stopActions);
+        }
+
+        private void onDownActivated (GLib.Variant? parameter) {
+            var selected = this.state.selectedApp;
+            if (selected == null) return;
+            Logic.ComposeDeck.downApp (selected);
+        }
+
+        private void onWipeActivated (GLib.Variant? parameter) {
+            var selected = this.state.selectedApp;
+            if (selected == null) return;
+            var dialog = new Views.WipeDialog (
+                selected.name);
+            dialog.response.connect ((d, response) => {
+                if (response == "wipe") {
+                    Logic.ComposeDeck.wipeApp (selected);
+                }
+                d.close ();
+            });
+            dialog.present (this);
         }
 
         /*
@@ -421,15 +519,14 @@ namespace Views {
             if (names.len == 0) return;
 
             var dialog = new Views.OrphansDialog (
-                names.str,
-                this.get_toplevel_window ());
+                names.str);
             dialog.response.connect ((d, response) => {
                 if (response == "remove") {
                     Logic.ComposeDeck.removeOrphans (selected);
                 }
                 d.close ();
             });
-            dialog.present ();
+            dialog.present (this);
         }
 
         private void onRetryClicked () {

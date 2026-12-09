@@ -68,7 +68,7 @@ namespace Views {
             this.logsButton.set_visible (this.service.containerName != "");
             this.logsButton.clicked.connect (() => {
                 var dialog = new LogsDialog (this.service.containerName, this.service.name, this.parentWindow);
-                dialog.present ();
+                dialog.present (this);
             });
         }
 
@@ -147,17 +147,20 @@ namespace Views {
             grid.set_halign (Gtk.Align.START);
 
             var hostHeader = new Gtk.Label ("Host");
-            hostHeader.set_css_classes (new string[] { "caption", "dim-label" });
+            hostHeader.add_css_class ("caption");
+            hostHeader.add_css_class ("dim-label");
             hostHeader.set_xalign (0f);
             grid.attach (hostHeader, 0, 0, 1, 1);
 
             var containerHeader = new Gtk.Label ("Container");
-            containerHeader.set_css_classes (new string[] { "caption", "dim-label" });
+            containerHeader.add_css_class ("caption");
+            containerHeader.add_css_class ("dim-label");
             containerHeader.set_xalign (0f);
             grid.attach (containerHeader, 1, 0, 1, 1);
 
             var protocolHeader = new Gtk.Label ("Protocol");
-            protocolHeader.set_css_classes (new string[] { "caption", "dim-label" });
+            protocolHeader.add_css_class ("caption");
+            protocolHeader.add_css_class ("dim-label");
             protocolHeader.set_xalign (0f);
             grid.attach (protocolHeader, 2, 0, 1, 1);
 
@@ -173,7 +176,7 @@ namespace Views {
                     hostBox.set_valign (Gtk.Align.CENTER);
 
                     var hostLabel = new Gtk.Label ("%u".printf (publicPort));
-                    hostLabel.set_css_classes (new string[] { "monospace" });
+                    hostLabel.add_css_class ("monospace");
                     hostLabel.set_selectable (true);
                     hostBox.append (hostLabel);
 
@@ -186,7 +189,7 @@ namespace Views {
                         openButton.set_child (openIcon);
                         openButton.set_hexpand (false);
                         openButton.set_valign (Gtk.Align.CENTER);
-                        openButton.set_css_classes (new string[] { "flat" });
+                        openButton.add_css_class ("flat");
                         openButton.set_tooltip_text ("Open %s".printf (url));
                         openButton.clicked.connect (() => {
                             try {
@@ -202,19 +205,19 @@ namespace Views {
                     grid.attach (hostBox, 0, rowIndex, 1, 1);
                 } else {
                     var hostLabel = new Gtk.Label ("—");
-                    hostLabel.set_css_classes (new string[] { "dim-label" });
+                    hostLabel.add_css_class ("dim-label");
                     hostLabel.set_xalign (0f);
                     grid.attach (hostLabel, 0, rowIndex, 1, 1);
                 }
 
                 var containerLabel = new Gtk.Label ("%d".printf (port.privatePort));
-                containerLabel.set_css_classes (new string[] { "monospace" });
+                containerLabel.add_css_class ("monospace");
                 containerLabel.set_xalign (0f);
                 containerLabel.set_selectable (true);
                 grid.attach (containerLabel, 1, rowIndex, 1, 1);
 
                 var protocolLabel = new Gtk.Label (proto);
-                protocolLabel.set_css_classes (new string[] { "monospace" });
+                protocolLabel.add_css_class ("monospace");
                 protocolLabel.set_xalign (0f);
                 protocolLabel.set_selectable (true);
                 grid.attach (protocolLabel, 2, rowIndex, 1, 1);
@@ -228,10 +231,10 @@ namespace Views {
                     shortcutButton.set_label (ShortcutEditor.exists (this.app.name, publicPort) ? "Change shortcut" : "Add shortcut");
                     shortcutButton.set_hexpand (false);
                     shortcutButton.set_valign (Gtk.Align.CENTER);
-                    shortcutButton.set_css_classes (new string[] { "flat" });
+                    shortcutButton.add_css_class ("flat");
                     shortcutButton.clicked.connect (() => {
                         var dialog = new ShortcutEditor (this.app.name, publicPort, this.parentWindow, "", "", Logic.ComposeDeck.probeAppIcon (this.app.path, this.service.name, port.privatePort), false);
-                        dialog.present ();
+                        dialog.present (this);
                     });
                     actionsBox.append (shortcutButton);
                 }

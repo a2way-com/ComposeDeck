@@ -26,6 +26,20 @@ namespace Logic {
             }
         }
 
+        /*
+         * Whether any declared service still needs creating: no
+         * services at all, or any service without a container.
+         */
+        public bool hasMissingContainers {
+            get {
+                if (this.services.length () == 0) return true;
+                foreach (var service in this.services) {
+                    if (service.containerName == "") return true;
+                }
+                return false;
+            }
+        }
+
         public string orphanNamesCsv {
             get {
                 var names = new StringBuilder ();

@@ -33,10 +33,36 @@ namespace Logic {
             for (int port = desired; port <= PORT_MAX && port < desired + PORT_SCAN_RANGE; port++) {
                 string text = port.to_string ();
                 if (taken.contains (text)) continue;
-                if (ComposeService.tcpPortOpen ((uint) port)) continue;
+                if (tcpPortOpen ((uint) port)) continue;
                 return text;
             }
             return "";
+        }
+
+        /*
+         * Whether something on this host answers TCP on the loopback
+         * interface for the given port. Compose apps publish there or
+         * on all interfaces, both of which answer loopback connects.
+         */
+        private static bool tcpPortOpen (uint port) {
+            if (port == 0 || port > PORT_MAX) return false;
+            try {
+                var target = new GLib.InetSocketAddress (
+                    new GLib.InetAddress.loopback (GLib.SocketFamily.IPV4), (uint16) port);
+                var socket = new GLib.Socket (
+                    GLib.SocketFamily.IPV4, GLib.SocketType.STREAM, GLib.SocketProtocol.TCP);
+                socket.set_timeout (2);
+                bool connected = socket.connect (target, null);
+                try {
+                    socket.close ();
+                } catch (Error e) {
+                    // Already closed.
+                }
+                return connected;
+            } catch (Error e) {
+                // Refused or unreachable: treat as free.
+                return false;
+            }
         }
 
         /*
@@ -47,7 +73,7 @@ namespace Logic {
             string? error;
             var document = Logic.EnvDocument.load (Logic.EnvDocument.envPath (app.path), out error);
             foreach (var line in document.entries ()) {
-                if (line.key.has_prefix (PortAllocator.PORT_PREFIX)) return true;
+                if (line.key.has_prefix (PORT_PREFIX)) return true;
             }
             return false;
         }
@@ -64,7 +90,7 @@ namespace Logic {
                 string? loadError;
                 var otherEnv = Logic.EnvDocument.load (Logic.EnvDocument.envPath (other.path), out loadError);
                 foreach (var line in otherEnv.entries ()) {
-                    if (line.key.has_prefix (PortAllocator.PORT_PREFIX) && PortAllocator.parsePort (line.value) > 0) {
+                    if (line.key.has_prefix (PORT_PREFIX) && parsePort (line.value) > 0) {
                         taken.insert (line.value.strip (), true);
                     }
                 }
@@ -106,7 +132,7 @@ namespace Logic {
             var keys = new GLib.List<string> ();
             var seen = new HashTable<string, bool> (str_hash, str_equal);
             foreach (var line in document.entries ()) {
-                if (line.key.has_prefix (PortAllocator.PORT_PREFIX) && !seen.contains (line.key)) {
+                if (line.key.has_prefix (PORT_PREFIX) && !seen.contains (line.key)) {
                     seen.insert (line.key, true);
                     keys.append (line.key);
                 }
@@ -126,12 +152,12 @@ namespace Logic {
             foreach (var key in keys) {
                 var existing = document.entryFor (key);
                 if (existing == null) continue;
-                if (PortAllocator.parsePort (existing.value) <= 0) continue;
+                if (parsePort (existing.value) <= 0) continue;
                 string desired = existing.value.strip ();
                 string final = desired;
                 if (!ownLive.contains (desired) &&
-                    (taken.contains (desired) || ComposeService.tcpPortOpen ((uint) int.parse (desired)))) {
-                    final = PortAllocator.findFreePort (int.parse (desired), taken);
+                    (taken.contains (desired) || tcpPortOpen ((uint) int.parse (desired)))) {
+                    final = findFreePort (int.parse (desired), taken);
                     if (final == "") {
                         error = "No free port found for %s.".printf (key);
                         return changed;

@@ -12,10 +12,10 @@ namespace Logic {
         public const string NEVER = "#9E9E9E";
 
         public static string dotColorForCounts (int serviceCount, int runningCount) {
-            if (serviceCount == 0) return AppStatus.NEVER;
-            if (runningCount == serviceCount) return AppStatus.RUNNING;
-            if (runningCount > 0) return AppStatus.PARTIAL;
-            return AppStatus.STOPPED;
+            if (serviceCount == 0) return NEVER;
+            if (runningCount == serviceCount) return RUNNING;
+            if (runningCount > 0) return PARTIAL;
+            return STOPPED;
         }
 
         public static string labelForCounts (int serviceCount, int runningCount) {

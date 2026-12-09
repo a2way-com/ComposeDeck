@@ -47,7 +47,17 @@ namespace Logic {
          * The basename of the managed shortcut file for one app and port.
          */
         public static string portShortcutFileName (string appName, uint port) {
-            return "composedeck-%s-%u.desktop".printf(ShortcutStore.shortcutSlug(appName), port);
+            return "composedeck-%s-%u.desktop".printf(shortcutSlug(appName), port);
+        }
+
+        /*
+         * The full path of the managed shortcut file for one app and
+         * port. Uses the host data dir: inside Flatpak, XDG_DATA_HOME
+         * points at the sandbox-private ~/.var/app/<id>/data.
+         */
+        public static string shortcutPathFor (string appName, uint port) {
+            return Environment.get_home_dir () + "/.local/share/applications/" +
+                portShortcutFileName (appName, port);
         }
 
         /*
@@ -88,14 +98,6 @@ namespace Logic {
             return "";
         }
 
-        private static bool isPortText (string text) {
-            if (text == "") return false;
-            for (int i = 0; i < text.length; i++) {
-                if (text[i] < '0' || text[i] > '9') return false;
-            }
-            return true;
-        }
-
         /*
          * Returns every shortcut ComposeDeck published for an app. The
          * managed files are named composedeck-<app>-<port>.desktop.
@@ -103,15 +105,15 @@ namespace Logic {
         public static GLib.List<AppShortcut> listAppShortcuts (ComposeApp app) {
             var result = new GLib.List<AppShortcut>();
             string dirPath = Environment.get_home_dir() + "/.local/share/applications";
-            string prefix = "composedeck-" + ShortcutStore.shortcutSlug(app.name) + "-";
+            string prefix = "composedeck-" + shortcutSlug(app.name) + "-";
 
-            var entries = ShortcutStore.managedShortcutEntries (dirPath, prefix);
+            var entries = managedShortcutEntries (dirPath, prefix);
             if (entries != null) {
                 foreach (var entry in entries) {
                     string portText = entry.substring(prefix.length, entry.length - prefix.length - 8);
-                    if (!ShortcutStore.isPortText(portText)) continue;
-
-                    uint port = uint.parse(portText);
+                    int parsedPort = PortAllocator.parsePort (portText);
+                    if (parsedPort == 0) continue;
+                    uint port = (uint) parsedPort;
                     var shortcut = AppShortcut.load(dirPath + "/" + entry, port);
                     if (shortcut != null) {
                         result.append(shortcut);
@@ -207,7 +209,7 @@ namespace Logic {
                 while ((info = enumerator.next_file (null)) != null) {
                     var child = file.get_child (info.get_name ());
                     if (info.get_file_type () == GLib.FileType.DIRECTORY) {
-                        ShortcutStore.deleteRecursively (child);
+                        deleteRecursively (child);
                     } else {
                         try {
                             child.delete (null);
@@ -249,11 +251,11 @@ namespace Logic {
                 }
             }
 
-            foreach (var baseDir in ShortcutStore.profileBases ()) {
+            foreach (var baseDir in profileBases ()) {
                 foreach (var prefix in prefixes) {
                     var profile = File.new_for_path (baseDir + "/" + prefix + "composedeck_" + segment);
                     if (profile.query_exists ()) {
-                        ShortcutStore.deleteRecursively (profile);
+                        deleteRecursively (profile);
                     }
                 }
             }
@@ -267,7 +269,7 @@ namespace Logic {
         public static bool shortcutNameUsed (string name, string excludePath) {
             if (name == "") return false;
             string dirPath = Environment.get_home_dir () + "/.local/share/applications";
-            var entries = ShortcutStore.managedShortcutEntries (dirPath, "composedeck-", excludePath);
+            var entries = managedShortcutEntries (dirPath, "composedeck-", excludePath);
             if (entries == null) return false;
             foreach (var entry in entries) {
                 string path = dirPath + "/" + entry;
@@ -288,7 +290,7 @@ namespace Logic {
         public static bool webAppProfileShared (string name, string excludePath) {
             if (name == "") return false;
             string dirPath = Environment.get_home_dir () + "/.local/share/applications";
-            var entries = ShortcutStore.managedShortcutEntries (dirPath, "composedeck-", excludePath);
+            var entries = managedShortcutEntries (dirPath, "composedeck-", excludePath);
             if (entries == null) return false;
             foreach (var entry in entries) {
                 string path = dirPath + "/" + entry;
@@ -316,11 +318,11 @@ namespace Logic {
                 "org.gnome.Epiphany.WebApp_",
                 "org.gnome.Ephemeral.WebApp_"
             };
-            foreach (var baseDir in ShortcutStore.profileBases ()) {
+            foreach (var baseDir in profileBases ()) {
                 foreach (var prefix in prefixes) {
                     var profile = File.new_for_path (baseDir + "/" + prefix + hash);
                     if (profile.query_exists ()) {
-                        ShortcutStore.deleteRecursively (profile);
+                        deleteRecursively (profile);
                     }
                 }
             }
@@ -364,7 +366,7 @@ namespace Logic {
                 }
             }
 
-            foreach (var baseDir in ShortcutStore.profileBases ()) {
+            foreach (var baseDir in profileBases ()) {
                 try {
                     var handle = Dir.open (baseDir);
                     string? entry;
@@ -377,7 +379,7 @@ namespace Logic {
                             }
                         }
                         if (match) {
-                            ShortcutStore.deleteRecursively (File.new_for_path (baseDir + "/" + entry));
+                            deleteRecursively (File.new_for_path (baseDir + "/" + entry));
                         }
                     }
                 } catch (Error e) {
@@ -398,7 +400,7 @@ namespace Logic {
                 "org.gnome.Epiphany.WebApp_",
                 "org.gnome.Ephemeral.WebApp_"
             };
-            foreach (var baseDir in ShortcutStore.profileBases ()) {
+            foreach (var baseDir in profileBases ()) {
                 foreach (var prefix in prefixes) {
                     var oldProfile = File.new_for_path (baseDir + "/" + prefix + oldHash);
                     var newProfile = File.new_for_path (baseDir + "/" + prefix + newHash);
@@ -445,11 +447,11 @@ namespace Logic {
                 return 0;
             }
 
-            ShortcutStore.cleanupLegacyPortalEntries ();
+            cleanupLegacyPortalEntries ();
             string dirPath = Environment.get_home_dir () + "/.local/share/applications";
             int updated = 0;
 
-            var entries = ShortcutStore.managedShortcutEntries (dirPath, "composedeck-");
+            var entries = managedShortcutEntries (dirPath, "composedeck-");
             if (entries == null) {
                 state.actionError = "Could not update the existing shortcuts.";
                 state.changed ();
@@ -472,21 +474,21 @@ namespace Logic {
                     } else if (line.has_prefix ("Icon=")) {
                         icon = line.substring (5).strip ();
                     } else if (line.has_prefix ("Exec=")) {
-                        url = ShortcutStore.extractExecUrl (line);
+                        url = extractExecUrl (line);
                     }
                 }
                 if (url == "") continue;
                 if (name == "") name = entry.substring (0, entry.length - 8);
 
                 string fileBase = entry.substring (0, entry.length - 8);
-                string newContent = ShortcutStore.buildOwnBrowserShortcut (browser, name, icon, url, fileBase);
+                string newContent = buildOwnBrowserShortcut (browser, name, icon, url, fileBase);
                 if (newContent == content) continue;
 
                 string? writeError = null;
                 if (Logic.FileUtil.writeText (path, newContent, out writeError)) {
                     if (!browser.profileMode && content.contains ("--application-mode") && name != ""
-                        && !ShortcutStore.webAppProfileShared (name, path)) {
-                        ShortcutStore.cleanupWebAppProfile (name);
+                        && !webAppProfileShared (name, path)) {
+                        cleanupWebAppProfile (name);
                     }
                     updated++;
                 }
@@ -497,6 +499,149 @@ namespace Logic {
                 state.changed ();
             }
             return updated;
+        }
+
+        /*
+         * A plain (non app-mode) managed .desktop entry that opens the
+         * URL with the default handler.
+         */
+        public static string buildPlainShortcut (string name, string url, string icon) {
+            string safeName = name.replace ("\n", " ").replace ("\r", " ");
+            string safeUrl = url.replace ("\"", "%22").replace ("\n", "");
+            string safeIcon = icon.replace ("\n", " ").replace ("\r", " ");
+            return "[Desktop Entry]\n" +
+                "Version=1.0\n" +
+                "Type=Application\n" +
+                "Name=%s\n".printf (safeName) +
+                "Comment=Open %s\n".printf (safeName) +
+                "Exec=xdg-open \"%s\"\n".printf (safeUrl) +
+                "Icon=%s\n".printf (safeIcon) +
+                "Terminal=false\n" +
+                "Categories=Network;\n";
+        }
+
+        /*
+         * The Name= value of an existing app-mode shortcut, or "" when
+         * the file is missing, unreadable, or not an app-mode entry.
+         * Used to migrate or clean up the browser profile on rename.
+         */
+        private static string readAppModeShortcutName (string path) {
+            string? text = Logic.FileUtil.readText (path);
+            if (text == null || !text.contains ("--application-mode")) return "";
+            string name = "";
+            foreach (var line in text.split ("\n")) {
+                if (line.has_prefix ("Name=")) {
+                    name = line.substring (5).strip ();
+                }
+            }
+            return name;
+        }
+
+        /*
+         * Writes (or rewrites) one managed .desktop shortcut, migrating
+         * an app-mode profile when the name moves. Returns false with
+         * an error message for the toast when nothing was written.
+         */
+        public static bool savePortShortcut (string appName, uint port, string name, string url, string icon, bool ownBrowser, out string? errorMessage) {
+            errorMessage = null;
+            string shortcutName = name != "" ? name : "%s — localhost:%u".printf (appName, port);
+            string shortcutUrl = url != "" ? url : "http://localhost:%u".printf (port);
+            if (shortcutUrl.index_of ("://") < 0) shortcutUrl = "http://" + shortcutUrl;
+            string shortcutIcon = icon != "" ? icon : "com.a2way.ComposeDeck";
+
+            try {
+                var dir = GLib.File.new_for_path (Environment.get_home_dir () + "/.local/share/applications");
+                if (!dir.query_exists ()) {
+                    dir.make_directory_with_parents (null);
+                }
+            } catch (Error e) {
+                errorMessage = "Could not create the applications folder.";
+                return false;
+            }
+
+            string path = shortcutPathFor (appName, port);
+            string shortcutFileBase = GLib.Path.get_basename (path);
+            if (shortcutFileBase.has_suffix (".desktop")) {
+                shortcutFileBase = shortcutFileBase.substring (0, shortcutFileBase.length - 8);
+            }
+
+            cleanupLegacyPortalEntriesFor (legacySegment (appName, port));
+
+            string oldProfileName = "";
+            string content;
+            if (ownBrowser) {
+                var browser = WebAppBrowser.resolve (Logic.Application.getState ().webAppBrowser);
+                if (browser == null) {
+                    errorMessage = "No app-mode browser found. Install Chromium, Chrome, Brave, Edge, Vivaldi, or GNOME Web.";
+                    return false;
+                }
+
+                var existing = GLib.File.new_for_path (path);
+                if (existing.query_exists ()) {
+                    string oldName = readAppModeShortcutName (path);
+                    if (oldName != "") {
+                        if (browser.profileMode) {
+                            string newName = shortcutName.replace ("\n", " ").replace ("\r", " ");
+                            moveWebAppProfile (oldName, newName);
+                        } else {
+                            oldProfileName = oldName;
+                        }
+                    }
+                }
+
+                content = buildOwnBrowserShortcut (browser, shortcutName, shortcutIcon, shortcutUrl, shortcutFileBase);
+            } else {
+                content = buildPlainShortcut (shortcutName, shortcutUrl, shortcutIcon);
+            }
+
+            string? writeError = null;
+            if (!Logic.FileUtil.writeText (path, content, out writeError)) {
+                errorMessage = "Could not create the application shortcut.";
+                return false;
+            }
+
+            if (oldProfileName != "" && !webAppProfileShared (oldProfileName, path)) {
+                cleanupWebAppProfile (oldProfileName);
+            }
+            return true;
+        }
+
+        /*
+         * Removes one managed .desktop shortcut and its orphaned
+         * app-mode profile. Returns null when no shortcut exists
+         * (nothing to do), false with an error message when removal
+         * fails.
+         */
+        public static bool? removePortShortcut (string appName, uint port, out string? errorMessage) {
+            errorMessage = null;
+            string path = shortcutPathFor (appName, port);
+            var file = GLib.File.new_for_path (path);
+            if (!file.query_exists ()) return null;
+
+            string name = "";
+            bool profileMode = false;
+            string? existingContent = Logic.FileUtil.readText (path);
+            if (existingContent != null) {
+                profileMode = existingContent.contains ("--application-mode");
+                foreach (var line in existingContent.split ("\n")) {
+                    if (line.has_prefix ("Name=")) {
+                        name = line.substring (5).strip ();
+                    }
+                }
+            }
+
+            try {
+                file.delete (null);
+            } catch (Error e) {
+                errorMessage = "Could not remove the application shortcut.";
+                return false;
+            }
+
+            cleanupLegacyPortalEntriesFor (legacySegment (appName, port));
+            if (profileMode && name != "" && !webAppProfileShared (name, path)) {
+                cleanupWebAppProfile (name);
+            }
+            return true;
         }
     }
 }

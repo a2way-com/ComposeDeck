@@ -43,29 +43,29 @@ namespace Logic {
          * Flatpak browsers are included; GNOME Web uses --application-mode.
          */
         public static void invalidateDetection () {
-            WebAppBrowser.hasProbe = false;
-            WebAppBrowser.cachedBrowsers = new GLib.List<WebAppBrowser> ();
+            hasProbe = false;
+            cachedBrowsers = new GLib.List<WebAppBrowser> ();
         }
 
         public static GLib.List<WebAppBrowser> detect () {
             var result = new GLib.List<WebAppBrowser> ();
 
-            if (!WebAppBrowser.hasProbe) {
-                string probe = WebAppBrowser.probeHost ();
-                WebAppBrowser.hasProbe = true;
+            if (!hasProbe) {
+                string probe = probeHost ();
+                hasProbe = true;
                 var seenNames = new GLib.HashTable<string, bool> (str_hash, str_equal);
                 foreach (var rawLine in probe.split ("\n")) {
                     string line = rawLine.strip ();
                     if (line == "") continue;
-                    var browser = WebAppBrowser.fromDetection (line);
+                    var browser = fromDetection (line);
                     if (browser == null) continue;
                     if (seenNames.contains (browser.name)) continue;
                     seenNames.insert (browser.name, true);
-                    WebAppBrowser.cachedBrowsers.append (browser);
+                    cachedBrowsers.append (browser);
                 }
             }
 
-            foreach (var browser in WebAppBrowser.cachedBrowsers) {
+            foreach (var browser in cachedBrowsers) {
                 result.append (browser);
             }
             return result;
@@ -98,7 +98,7 @@ namespace Logic {
         private static GLib.HashTable<string, WebAppBrowser>? browserTable = null;
 
         private static GLib.HashTable<string, WebAppBrowser> detectionTable () {
-            if (WebAppBrowser.browserTable != null) return WebAppBrowser.browserTable;
+            if (browserTable != null) return browserTable;
             var table = new GLib.HashTable<string, WebAppBrowser> (str_hash, str_equal);
             table.insert ("bin:chromium", new WebAppBrowser ("bin:chromium", "Chromium", "chromium", true));
             table.insert ("bin:chromium-browser", new WebAppBrowser ("bin:chromium-browser", "Chromium", "chromium-browser", true));
@@ -117,12 +117,12 @@ namespace Logic {
             table.insert ("bin:epiphany", new WebAppBrowser ("bin:epiphany", "GNOME Web", "epiphany", false, true, "org.gnome.Epiphany.WebApp_"));
             table.insert ("flatpak:org.gnome.Epiphany", new WebAppBrowser ("flatpak:org.gnome.Epiphany", "GNOME Web (Flatpak)", "flatpak run org.gnome.Epiphany", false, true, "org.gnome.Epiphany.WebApp_"));
             table.insert ("flatpak:org.gnome.Ephemeral", new WebAppBrowser ("flatpak:org.gnome.Ephemeral", "GNOME Web (Flatpak)", "flatpak run org.gnome.Ephemeral", false, true, "org.gnome.Ephemeral.WebApp_"));
-            WebAppBrowser.browserTable = table;
+            browserTable = table;
             return table;
         }
 
         private static WebAppBrowser? fromDetection (string line) {
-            return WebAppBrowser.detectionTable ().lookup (line);
+            return detectionTable ().lookup (line);
         }
 
         /*
@@ -134,10 +134,10 @@ namespace Logic {
             if (preferredId != "") {
                 // Trust the stored ID without probing the host; Settings is
                 // the place where the installed-browser list is refreshed.
-                return WebAppBrowser.fromDetection (preferredId);
+                return fromDetection (preferredId);
             }
 
-            var browsers = WebAppBrowser.detect ();
+            var browsers = detect ();
             if (browsers.length () == 0) return null;
             return browsers.nth_data (0);
         }

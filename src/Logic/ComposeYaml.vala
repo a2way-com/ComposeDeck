@@ -31,7 +31,7 @@ namespace Logic {
          */
         public static string composeProjectName (string path) {
             string fallback = GLib.Path.get_basename(path).down();
-            string? filePath = ComposeYaml.composeFilePath (path);
+            string? filePath = composeFilePath (path);
             if (filePath == null) return fallback;
 
             string? projText = Logic.FileUtil.readText (filePath);
@@ -103,10 +103,10 @@ namespace Logic {
         public static GLib.List<string> scanServiceNames (string path) {
             var names = new GLib.List<string> ();
             var seen = new HashTable<string, bool> (str_hash, str_equal);
-            string? filePath = ComposeYaml.composeFilePath (path);
+            string? filePath = composeFilePath (path);
             if (filePath == null) return names;
-            foreach (var file in ComposeYaml.composeModelFiles (path, filePath)) {
-                foreach (var name in ComposeYaml.scanFileServiceNames (file)) {
+            foreach (var file in composeModelFiles (path, filePath)) {
+                foreach (var name in scanFileServiceNames (file)) {
                     if (seen.contains (name)) continue;
                     seen.insert (name, true);
                     names.append (name);
@@ -219,12 +219,12 @@ namespace Logic {
                     if (rest.has_prefix (":-")) {
                         string dflt = rest.substring (2);
                         if (replacement == "") {
-                            replacement = ComposeYaml.substituteComposeEnv (dflt, env);
+                            replacement = substituteComposeEnv (dflt, env);
                         }
                     } else if (rest.has_prefix ("-")) {
                         string dflt = rest.substring (1);
                         if (stored == null) {
-                            replacement = ComposeYaml.substituteComposeEnv (dflt, env);
+                            replacement = substituteComposeEnv (dflt, env);
                         }
                     } else if (rest.has_prefix (":+") || rest.has_prefix ("+")) {
                         int plus = rest.index_of ("+");
@@ -233,7 +233,7 @@ namespace Logic {
                         bool isSet = stored != null;
                         bool nonEmpty = currentValue != "";
                         if ((useColon && nonEmpty) || (!useColon && isSet)) {
-                            replacement = ComposeYaml.substituteComposeEnv (alt, env);
+                            replacement = substituteComposeEnv (alt, env);
                         } else {
                             replacement = "";
                         }
@@ -276,9 +276,9 @@ namespace Logic {
          * and quote removal.
          */
         public static string parseComposeScalar (string raw, HashTable<string, string> env) {
-            string noComment = ComposeYaml.stripComposeComment (raw);
-            string substituted = ComposeYaml.substituteComposeEnv (noComment, env);
-            return ComposeYaml.unquoteComposeScalar (substituted.strip ());
+            string noComment = stripComposeComment (raw);
+            string substituted = substituteComposeEnv (noComment, env);
+            return unquoteComposeScalar (substituted.strip ());
         }
 
         public static bool isLongPortKey (string key) {
@@ -304,10 +304,10 @@ namespace Logic {
          * published port. Null when the container port is unusable.
          */
         public static AppPort? parseShortPort (string raw, HashTable<string, string> env) {
-            string noComment = ComposeYaml.stripComposeComment (raw).strip ();
+            string noComment = stripComposeComment (raw).strip ();
             if (noComment == "") return null;
-            string substituted = ComposeYaml.substituteComposeEnv (noComment, env).strip ();
-            string text = ComposeYaml.unquoteComposeScalar (substituted.strip ());
+            string substituted = substituteComposeEnv (noComment, env).strip ();
+            string text = unquoteComposeScalar (substituted.strip ());
             if (text == "") return null;
             string proto = "tcp";
             int slash = text.last_index_of ("/");
@@ -354,15 +354,15 @@ namespace Logic {
             string targetRaw = fields.lookup ("target");
             string publishedRaw = fields.contains ("published") ? fields.lookup ("published") : "";
             string protocolRaw = fields.contains ("protocol") ? fields.lookup ("protocol") : "tcp";
-            string targetText = ComposeYaml.unquoteComposeScalar (
-                ComposeYaml.substituteComposeEnv (
-                    ComposeYaml.stripComposeComment (targetRaw).strip (), env).strip ());
-            string publishedText = ComposeYaml.unquoteComposeScalar (
-                ComposeYaml.substituteComposeEnv (
-                    ComposeYaml.stripComposeComment (publishedRaw).strip (), env).strip ());
-            string proto = ComposeYaml.unquoteComposeScalar (
-                ComposeYaml.substituteComposeEnv (
-                    ComposeYaml.stripComposeComment (protocolRaw).strip (), env).strip ()).down ();
+            string targetText = unquoteComposeScalar (
+                substituteComposeEnv (
+                    stripComposeComment (targetRaw).strip (), env).strip ());
+            string publishedText = unquoteComposeScalar (
+                substituteComposeEnv (
+                    stripComposeComment (publishedRaw).strip (), env).strip ());
+            string proto = unquoteComposeScalar (
+                substituteComposeEnv (
+                    stripComposeComment (protocolRaw).strip (), env).strip ()).down ();
             if (proto == "") proto = "tcp";
             int priv = 0;
             if (!int.try_parse (targetText.strip (), out priv)) return null;
@@ -389,11 +389,11 @@ namespace Logic {
                 if (!byName.contains (svc.name)) byName.insert (svc.name, svc);
                 if (svc.ports.length () > 0) livePorts.insert (svc.name, true);
             }
-            var env = ComposeYaml.composeEnvMap (appPath);
-            string? filePath = ComposeYaml.composeFilePath (appPath);
+            var env = composeEnvMap (appPath);
+            string? filePath = composeFilePath (appPath);
             if (filePath == null) return;
-            foreach (var file in ComposeYaml.composeModelFiles (appPath, filePath)) {
-                ComposeYaml.parseComposeFileForEnrichment (file, env, byName, livePorts);
+            foreach (var file in composeModelFiles (appPath, filePath)) {
+                parseComposeFileForEnrichment (file, env, byName, livePorts);
             }
         }
 
@@ -405,6 +405,36 @@ namespace Logic {
          * Services in livePorts already publish from the engine, so
          * declared ports never mix with live ones.
          */
+        /*
+         * Flushes a pending long-form port into its service: builds the
+         * port, skips it when the engine already publishes the service
+         * or the mapping exists, and clears the pending entry.
+         */
+        private static void flushPendingLongPort (HashTable<string, AppService> byName, HashTable<string, bool> livePorts, HashTable<string, string> env, ref HashTable<string, string>? pendingLong, string? current) {
+            if (pendingLong == null || current == null) return;
+            var flushed = byName.lookup (current);
+            if (flushed != null) {
+                var built = buildLongPort (pendingLong, env);
+                if (built != null && current != null && !livePorts.contains (current) && !portExists (flushed, built)) {
+                    flushed.ports.append (built);
+                }
+            }
+            pendingLong = null;
+        }
+
+        /*
+         * Flushes a pending build context into its service as a
+         * "build: <context>" image placeholder, unless the engine
+         * already reported an image.
+         */
+        private static void flushBuildContext (HashTable<string, AppService> byName, string? current, string buildContext) {
+            if (current == null || buildContext == "") return;
+            var flushed = byName.lookup (current);
+            if (flushed != null && flushed.image == "") {
+                flushed.image = "build: " + buildContext;
+            }
+        }
+
         public static void parseComposeFileForEnrichment (string file, HashTable<string, string> env, HashTable<string, AppService> byName, HashTable<string, bool> livePorts) {
             string? text = Logic.FileUtil.readText (file);
             if (text == null) return;
@@ -436,29 +466,15 @@ namespace Logic {
                         continue;
                     }
                     if (indent == 0) {
-                        if (pendingLong != null && current != null) {
-                            var flushed = byName.lookup (current);
-                            if (flushed != null) {
-                                var built = ComposeYaml.buildLongPort (pendingLong, env);
-                                if (built != null && current != null && !livePorts.contains (current) && !ComposeYaml.portExists (flushed, built)) {
-                                    flushed.ports.append (built);
-                                }
-                            }
-                            pendingLong = null;
-                        }
-                        if (current != null && buildContext != "") {
-                            var flushed = byName.lookup (current);
-                            if (flushed != null && flushed.image == "") {
-                                flushed.image = "build: " + buildContext;
-                            }
-                        }
+                        flushPendingLongPort (byName, livePorts, env, ref pendingLong, current);
+                        flushBuildContext (byName, current, buildContext);
                         break;
                     }
                     if (serviceIndent < 0) {
                         int colon = trimmed.index_of (":");
                         if (indent > 0 && colon > 0) {
-                            string name = ComposeYaml.unquoteComposeScalar (
-                                ComposeYaml.stripComposeComment (trimmed.substring (0, colon).strip ()));
+                            string name = unquoteComposeScalar (
+                                stripComposeComment (trimmed.substring (0, colon).strip ()));
                             if (name != "" && !name.contains (" ") && !name.contains ("\t")) {
                                 serviceIndent = indent;
                                 current = name;
@@ -473,24 +489,10 @@ namespace Logic {
                     if (indent == serviceIndent) {
                         int colon = trimmed.index_of (":");
                         if (colon > 0) {
-                            if (pendingLong != null && current != null) {
-                                var flushed = byName.lookup (current);
-                                if (flushed != null) {
-                                    var built = ComposeYaml.buildLongPort (pendingLong, env);
-                                    if (built != null && current != null && !livePorts.contains (current) && !ComposeYaml.portExists (flushed, built)) {
-                                        flushed.ports.append (built);
-                                    }
-                                }
-                                pendingLong = null;
-                            }
-                            if (current != null && buildContext != "") {
-                                var flushed = byName.lookup (current);
-                                if (flushed != null && flushed.image == "") {
-                                    flushed.image = "build: " + buildContext;
-                                }
-                            }
-                            string name = ComposeYaml.unquoteComposeScalar (
-                                ComposeYaml.stripComposeComment (trimmed.substring (0, colon).strip ()));
+                            flushPendingLongPort (byName, livePorts, env, ref pendingLong, current);
+                            flushBuildContext (byName, current, buildContext);
+                            string name = unquoteComposeScalar (
+                                stripComposeComment (trimmed.substring (0, colon).strip ()));
                             if (name != "") {
                                 current = name;
                                 inPorts = false;
@@ -513,7 +515,7 @@ namespace Logic {
                                     string buildKey = trimmed.substring (0, marker).strip ();
                                     string buildValRaw = trimmed.substring (marker + 1);
                                     if (buildKey == "context") {
-                                        string buildVal = ComposeYaml.parseComposeScalar (buildValRaw, env);
+                                        string buildVal = parseComposeScalar (buildValRaw, env);
                                         if (buildVal != "") buildContext = buildVal;
                                     }
                                 }
@@ -524,46 +526,28 @@ namespace Logic {
 
                     if (inPorts) {
                         if (indent <= portsIndent) {
-                            if (pendingLong != null && current != null) {
-                                var flushed = byName.lookup (current);
-                                if (flushed != null) {
-                                    var built = ComposeYaml.buildLongPort (pendingLong, env);
-                                    if (built != null && current != null && !livePorts.contains (current) && !ComposeYaml.portExists (flushed, built)) {
-                                        flushed.ports.append (built);
-                                    }
-                                }
-                                pendingLong = null;
-                            }
+                            flushPendingLongPort (byName, livePorts, env, ref pendingLong, current);
                             inPorts = false;
                         } else {
                             if (trimmed.has_prefix ("-")) {
-                                if (pendingLong != null && current != null) {
-                                    var flushed = byName.lookup (current);
-                                    if (flushed != null) {
-                                        var built = ComposeYaml.buildLongPort (pendingLong, env);
-                                        if (built != null && current != null && !livePorts.contains (current) && !ComposeYaml.portExists (flushed, built)) {
-                                            flushed.ports.append (built);
-                                        }
-                                    }
-                                    pendingLong = null;
-                                }
-                                string itemRaw = ComposeYaml.stripComposeComment (trimmed.substring (1).strip ());
+                                flushPendingLongPort (byName, livePorts, env, ref pendingLong, current);
+                                string itemRaw = stripComposeComment (trimmed.substring (1).strip ());
                                 if (itemRaw == "") {
                                     pendingLong = new HashTable<string, string> (str_hash, str_equal);
                                     pendingIndent = indent;
                                 } else {
                                     int marker = itemRaw.index_of (":");
                                     string itemKey = marker >= 0 ? itemRaw.substring (0, marker).strip () : "";
-                                    if (marker > 0 && ComposeYaml.isLongPortKey (itemKey)) {
+                                    if (marker > 0 && isLongPortKey (itemKey)) {
                                         pendingLong = new HashTable<string, string> (str_hash, str_equal);
                                         pendingIndent = indent;
                                         string itemVal = itemRaw.substring (marker + 1);
-                                        pendingLong.insert (itemKey, ComposeYaml.stripComposeComment (itemVal).strip ());
+                                        pendingLong.insert (itemKey, stripComposeComment (itemVal).strip ());
                                     } else {
                                         var target = byName.lookup (current);
                                         if (target != null) {
-                                            var parsed = ComposeYaml.parseShortPort (itemRaw, env);
-                                            if (parsed != null && current != null && !livePorts.contains (current) && !ComposeYaml.portExists (target, parsed)) {
+                                            var parsed = parseShortPort (itemRaw, env);
+                                            if (parsed != null && current != null && !livePorts.contains (current) && !portExists (target, parsed)) {
                                                 target.ports.append (parsed);
                                             }
                                         }
@@ -576,7 +560,7 @@ namespace Logic {
                                     if (marker > 0) {
                                         string contKey = trimmed.substring (0, marker).strip ();
                                         string contVal = trimmed.substring (marker + 1);
-                                        pendingLong.insert (contKey, ComposeYaml.stripComposeComment (contVal).strip ());
+                                        pendingLong.insert (contKey, stripComposeComment (contVal).strip ());
                                     }
                                 }
                                 continue;
@@ -592,13 +576,13 @@ namespace Logic {
                     if (propKey == "image") {
                         var target = byName.lookup (current);
                         if (target != null && target.image == "") {
-                            string parsed = ComposeYaml.parseComposeScalar (propValRaw, env);
+                            string parsed = parseComposeScalar (propValRaw, env);
                             if (parsed != "") target.image = parsed;
                         }
                     } else if (propKey == "build") {
-                        string probe = ComposeYaml.stripComposeComment (propValRaw).strip ();
+                        string probe = stripComposeComment (propValRaw).strip ();
                         if (probe != "") {
-                            string parsed = ComposeYaml.parseComposeScalar (propValRaw, env);
+                            string parsed = parseComposeScalar (propValRaw, env);
                             if (parsed != "") buildContext = parsed;
                             inBuild = false;
                         } else {
@@ -607,7 +591,7 @@ namespace Logic {
                             buildContext = "";
                         }
                     } else if (propKey == "ports") {
-                        string inline = ComposeYaml.stripComposeComment (propValRaw).strip ();
+                        string inline = stripComposeComment (propValRaw).strip ();
                         if (inline != "") {
                             string inner = inline;
                             if (inner.has_prefix ("[") && inner.has_suffix ("]")) {
@@ -618,8 +602,8 @@ namespace Logic {
                                 if (candidate == "") continue;
                                 var target = byName.lookup (current);
                                 if (target == null) continue;
-                                var parsed = ComposeYaml.parseShortPort (candidate, env);
-                                if (parsed != null && current != null && !livePorts.contains (current) && !ComposeYaml.portExists (target, parsed)) {
+                                var parsed = parseShortPort (candidate, env);
+                                if (parsed != null && current != null && !livePorts.contains (current) && !portExists (target, parsed)) {
                                     target.ports.append (parsed);
                                 }
                             }
@@ -632,21 +616,8 @@ namespace Logic {
                     }
                 }
 
-                if (pendingLong != null && current != null) {
-                    var flushed = byName.lookup (current);
-                    if (flushed != null) {
-                        var built = ComposeYaml.buildLongPort (pendingLong, env);
-                        if (built != null && current != null && !livePorts.contains (current) && !ComposeYaml.portExists (flushed, built)) {
-                            flushed.ports.append (built);
-                        }
-                    }
-                }
-                if (current != null && buildContext != "") {
-                    var flushed = byName.lookup (current);
-                    if (flushed != null && flushed.image == "") {
-                        flushed.image = "build: " + buildContext;
-                    }
-                }
+                flushPendingLongPort (byName, livePorts, env, ref pendingLong, current);
+                flushBuildContext (byName, current, buildContext);
             }
         }
 
@@ -691,6 +662,23 @@ namespace Logic {
                 }
             }
             return files;
+        }
+        /*
+         * A Podman-only override document passed on stdin (-f -) so the
+         * shared compose file stays free of engine-specific keys. Carries
+         * keep-id for every declared service so bind-mounted project files
+         * stay owned by the invoking user. Null when no services could be
+         * scanned; Docker never sees it.
+         */
+        public static string? composeOverrideStdin (string path) {
+            var names = scanServiceNames (path);
+            if (names.length () == 0) return null;
+            var text = new StringBuilder ("services:\n");
+            foreach (var name in names) {
+                text.append ("  %s:\n".printf (name));
+                text.append ("    userns_mode: keep-id\n");
+            }
+            return text.str;
         }
     }
 }

@@ -431,8 +431,8 @@ namespace Logic {
             if (quote == '\'' && !value.contains ("'")) {
                 return "'" + value + "'";
             }
-            if (quote == '"' || quote == '\'' || EnvDocument.needsQuotes (value)) {
-                return "\"" + EnvDocument.escapeDouble (value) + "\"";
+            if (quote == '"' || quote == '\'' || needsQuotes (value)) {
+                return "\"" + escapeDouble (value) + "\"";
             }
             return value;
         }
@@ -469,7 +469,7 @@ namespace Logic {
                 return;
             }
             foreach (var rawLine in body.split ("\n")) {
-                this.lines.append (EnvDocument.parseLine (rawLine));
+                this.lines.append (parseLine (rawLine));
             }
             this.ensureTrailingBlankLine ();
         }
@@ -500,7 +500,7 @@ namespace Logic {
                 exported = true;
                 name = name.substring (7).strip ();
             }
-            if (!EnvDocument.isValidKey (name)) {
+            if (!isValidKey (name)) {
                 line.kind = EnvLineKind.RAW;
                 return line;
             }
@@ -508,7 +508,7 @@ namespace Logic {
             string value;
             char quote;
             string inlineComment;
-            EnvDocument.decodeValue (rawLine.substring (equals + 1),
+            decodeValue (rawLine.substring (equals + 1),
                 out value, out quote, out inlineComment);
 
             line.kind = EnvLineKind.ENTRY;

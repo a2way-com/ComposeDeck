@@ -25,14 +25,7 @@ namespace Views {
         private Gtk.Window? dialogParent;
 
         public static bool exists (string appName, uint port) {
-            return GLib.File.new_for_path(ShortcutEditor.shortcutPath(appName, port)).query_exists();
-        }
-
-        private static string shortcutPath (string appName, uint port) {
-            // Use the host data dir: inside Flatpak, XDG_DATA_HOME points at
-            // the sandbox-private ~/.var/app/<id>/data.
-            return Environment.get_home_dir() + "/.local/share/applications/" +
-                Logic.ShortcutStore.portShortcutFileName(appName, port);
+            return GLib.File.new_for_path (Logic.ShortcutStore.shortcutPathFor (appName, port)).query_exists ();
         }
 
         public ShortcutEditor (string appName, uint port, Gtk.Window? parentWindow = null, string suggestedName = "", string suggestedUrl = "", string suggestedIcon = "", bool suggestedOwnBrowser = false) {
@@ -100,7 +93,7 @@ namespace Views {
         }
 
         private string portShortcutPath () {
-            return ShortcutEditor.shortcutPath(this.appName, this.port);
+            return Logic.ShortcutStore.shortcutPathFor (this.appName, this.port);
         }
 
         /*
@@ -196,128 +189,29 @@ namespace Views {
         }
 
         private void savePortShortcut (string name, string url, string icon, bool ownBrowser) {
-            var state = Logic.Application.getState();
-            string shortcutName = name;
-            string shortcutUrl = url;
-            string shortcutIcon = icon;
-            if (shortcutName == "") shortcutName = "%s — localhost:%u".printf(this.appName, this.port);
-            if (shortcutUrl == "") shortcutUrl = "http://localhost:%u".printf(this.port);
-            if (shortcutUrl.index_of("://") < 0) shortcutUrl = "http://" + shortcutUrl;
-            if (shortcutIcon == "") shortcutIcon = "com.a2way.ComposeDeck";
-
-            try {
-                var dir = GLib.File.new_for_path(Environment.get_home_dir() + "/.local/share/applications");
-                if (!dir.query_exists()) {
-                    dir.make_directory_with_parents(null);
-                }
-            } catch (Error e) {
-                state.actionError = "Could not create the applications folder.";
-                state.changed();
+            var state = Logic.Application.getState ();
+            string? errorMessage;
+            if (!Logic.ShortcutStore.savePortShortcut (this.appName, this.port, name, url, icon, ownBrowser, out errorMessage)) {
+                state.actionError = errorMessage;
+                state.changed ();
                 return;
             }
-
-            string path = this.portShortcutPath();
-            string shortcutFileBase = GLib.Path.get_basename(path);
-            if (shortcutFileBase.has_suffix(".desktop")) {
-                shortcutFileBase = shortcutFileBase.substring(0, shortcutFileBase.length - 8);
-            }
-
-            Logic.ShortcutStore.cleanupLegacyPortalEntriesFor(
-                Logic.ShortcutStore.legacySegment(this.appName, this.port));
-
-            string oldProfileName = "";
-            string content;
-            if (ownBrowser) {
-                var browser = Logic.WebAppBrowser.resolve(state.webAppBrowser);
-                if (browser == null) {
-                    state.actionError = "No app-mode browser found. Install Chromium, Chrome, Brave, Edge, Vivaldi, or GNOME Web.";
-                    state.changed();
-                    return;
-                }
-
-                var existing = GLib.File.new_for_path(path);
-                if (existing.query_exists()) {
-                    string? oldContent = Logic.FileUtil.readText (path);
-                    if (oldContent != null && oldContent.contains("--application-mode")) {
-                        string oldName = "";
-                        foreach (var line in oldContent.split("\n")) {
-                            if (line.has_prefix("Name=")) {
-                                oldName = line.substring(5).strip();
-                            }
-                        }
-                        if (browser.profileMode) {
-                            string newName = shortcutName.replace("\n", " ").replace("\r", " ");
-                            Logic.ShortcutStore.moveWebAppProfile(oldName, newName);
-                        } else {
-                            oldProfileName = oldName;
-                        }
-                    }
-                }
-
-                content = Logic.ShortcutStore.buildOwnBrowserShortcut(browser, shortcutName, shortcutIcon, shortcutUrl, shortcutFileBase);
-            } else {
-                string safeName = shortcutName.replace("\n", " ").replace("\r", " ");
-                string safeUrl = shortcutUrl.replace("\"", "%22").replace("\n", "");
-                string safeIcon = shortcutIcon.replace("\n", " ").replace("\r", " ");
-                content = "[Desktop Entry]\n" +
-                    "Version=1.0\n" +
-                    "Type=Application\n" +
-                    "Name=%s\n".printf(safeName) +
-                    "Comment=Open %s\n".printf(safeName) +
-                    "Exec=xdg-open \"%s\"\n".printf(safeUrl) +
-                    "Icon=%s\n".printf(safeIcon) +
-                    "Terminal=false\n" +
-                    "Categories=Network;\n";
-            }
-
-            string? writeError = null;
-            if (!Logic.FileUtil.writeText (path, content, out writeError)) {
-                state.actionError = "Could not create the application shortcut.";
-                state.changed();
-                return;
-            }
-
-            if (oldProfileName != "" && !Logic.ShortcutStore.webAppProfileShared(oldProfileName, path)) {
-                Logic.ShortcutStore.cleanupWebAppProfile(oldProfileName);
-            }
-
             state.actionSuccess = "Shortcut saved.";
-            state.changed();
+            state.changed ();
         }
 
         private void removePortShortcut () {
-            var state = Logic.Application.getState();
-            string path = this.portShortcutPath();
-            var file = GLib.File.new_for_path(path);
-            if (!file.query_exists()) return;
-
-            string name = "";
-            bool profileMode = false;
-            string? existingContent = Logic.FileUtil.readText (path);
-            if (existingContent != null) {
-                profileMode = existingContent.contains("--application-mode");
-                foreach (var line in existingContent.split("\n")) {
-                    if (line.has_prefix("Name=")) {
-                        name = line.substring(5).strip();
-                    }
-                }
-            }
-
-            try {
-                file.delete(null);
-            } catch (Error e) {
-                state.actionError = "Could not remove the application shortcut.";
-                state.changed();
+            var state = Logic.Application.getState ();
+            string? errorMessage;
+            bool? removed = Logic.ShortcutStore.removePortShortcut (this.appName, this.port, out errorMessage);
+            if (removed == null) return;
+            if (removed == false) {
+                state.actionError = errorMessage;
+                state.changed ();
                 return;
             }
-
-            Logic.ShortcutStore.cleanupLegacyPortalEntriesFor(
-                Logic.ShortcutStore.legacySegment(this.appName, this.port));
-            if (profileMode && name != "" && !Logic.ShortcutStore.webAppProfileShared(name, path)) {
-                Logic.ShortcutStore.cleanupWebAppProfile(name);
-            }
             state.actionSuccess = "Shortcut removed.";
-            state.changed();
+            state.changed ();
         }
     }
 }

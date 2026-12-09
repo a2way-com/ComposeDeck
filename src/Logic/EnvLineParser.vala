@@ -10,14 +10,14 @@ namespace Logic {
             var line = new EnvLine();
             line.raw = rawLine;
             string trimmed = rawLine.strip();
-            var structural = classifyStructuralLine(rawLine, trimmed);
+            var structural = EnvLineParser.classifyStructuralLine(rawLine, trimmed);
             if (structural != null) {
                 line.kind = structural;
                 return line;
             }
             bool exported;
             int equals = rawLine.index_of("=");
-            string? keyName = parseEntryKey(rawLine, equals, out exported);
+            string? keyName = EnvLineParser.parseEntryKey(rawLine, equals, out exported);
             if (keyName == null) {
                 line.kind = EnvLineKind.RAW;
                 return line;
@@ -25,7 +25,7 @@ namespace Logic {
             line.kind = EnvLineKind.ENTRY;
             line.key = keyName;
             line.exported = exported;
-            decodeEntryValue(line, rawLine, equals);
+            EnvLineParser.decodeEntryValue(line, rawLine, equals);
             return line;
         }
 
@@ -71,7 +71,7 @@ namespace Logic {
             string value;
             char quote;
             string inlineComment;
-            decodeValue(rawLine.substring(equals + 1), out value, out quote, out inlineComment);
+            EnvLineParser.decodeValue(rawLine.substring(equals + 1), out value, out quote, out inlineComment);
             line.value = value;
             line.quote = quote;
             line.inlineComment = inlineComment;

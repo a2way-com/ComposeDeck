@@ -39,7 +39,7 @@ namespace Logic {
                 if (taken.contains(text)) {
                     continue;
                 }
-                if (tcpPortOpen((uint) port)) {
+                if (PortAllocator.tcpPortOpen((uint) port)) {
                     continue;
                 }
                 return text;
@@ -104,7 +104,7 @@ namespace Logic {
                 string? loadError;
                 var otherEnv = EnvDocument.load(EnvDocument.envPath(other.path), out loadError);
                 foreach (var line in otherEnv.entries()) {
-                    if (line.key.has_prefix(PORT_PREFIX) && parsePort(line.value) > 0) {
+                    if (line.key.has_prefix(PORT_PREFIX) && PortAllocator.parsePort(line.value) > 0) {
                         taken.insert(line.value.strip(), true);
                     }
                 }
@@ -172,17 +172,17 @@ namespace Logic {
                 if (existing == null) {
                     continue;
                 }
-                if (parsePort(existing.value) <= 0) {
+                if (PortAllocator.parsePort(existing.value) <= 0) {
                     continue;
                 }
                 string? assignError;
-                string? final = resolvePortAssignment(key, existing.value.strip(), taken, ownLive, out assignError);
+                string? final = PortAllocator.resolvePortAssignment(key, existing.value.strip(), taken, ownLive, out assignError);
                 if (final == null) {
                     error = assignError;
                     return changed;
                 }
                 taken.insert(final, true);
-                if (applyPortAssignment(existing, key, final, assigned)) {
+                if (PortAllocator.applyPortAssignment(existing, key, final, assigned)) {
                     changed = true;
                 }
             }
@@ -200,8 +200,8 @@ namespace Logic {
             error = null;
             string final = desired;
             if (!ownLive.contains(desired) &&
-                (taken.contains(desired) || tcpPortOpen((uint) int.parse(desired)))) {
-                final = findFreePort(int.parse(desired), taken);
+                (taken.contains(desired) || PortAllocator.tcpPortOpen((uint) int.parse(desired)))) {
+                final = PortAllocator.findFreePort(int.parse(desired), taken);
                 if (final == "") {
                     error = "No free port found for %s.".printf(key);
                     return null;

@@ -310,7 +310,7 @@ namespace Views {
                 }
             }
             matching.sort((a, b) => {
-                return compareApps(a, b);
+                return OverviewPage.compareApps(a, b);
             });
             // Pinned apps first when enabled, preserving the order above.
             return this.orderPinnedFirst(matching);

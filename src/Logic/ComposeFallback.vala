@@ -105,17 +105,17 @@ namespace Logic {
             string primaryOutput, string fallbackOutput, ComposeRunner.LogLineFunc? onLine, GLib.List<string> details,
             out string retryPrimaryOutput, out string retryFallbackOutput) {
             string registry;
-            string? retryEnv = prepareRetryEnv(primaryOutput, fallbackOutput, onLine, out registry);
+            string? retryEnv = ComposeFallback.prepareRetryEnv(primaryOutput, fallbackOutput, onLine, out registry);
             if (retryEnv == null) {
                 retryPrimaryOutput = "";
                 retryFallbackOutput = "";
                 return false;
             }
-            if (runShortNameRetry(path, primary, fallback, stdinText, onLine, retryEnv, out retryPrimaryOutput,
+            if (ComposeFallback.runShortNameRetry(path, primary, fallback, stdinText, onLine, retryEnv, out retryPrimaryOutput,
                 out retryFallbackOutput)) {
                 return true;
             }
-            collectRetryDetails(primaryOutput, fallbackOutput, retryPrimaryOutput, retryFallbackOutput, details);
+            ComposeFallback.collectRetryDetails(primaryOutput, fallbackOutput, retryPrimaryOutput, retryFallbackOutput, details);
             return false;
         }
 
@@ -130,7 +130,7 @@ namespace Logic {
             if (Engine.activeEngineType() != ContainerEngine.PODMAN) {
                 return null;
             }
-            if (!isShortNameFailure(primaryOutput) && !isShortNameFailure(fallbackOutput)) {
+            if (!ComposeFallback.isShortNameFailure(primaryOutput) && !ComposeFallback.isShortNameFailure(fallbackOutput)) {
                 return null;
             }
             registry = RegistryPolicy.shortNameFallbackValue();
@@ -188,9 +188,9 @@ namespace Logic {
             string fallbackOutput, string retryPrimaryOutput, string retryFallbackOutput, GLib.List<string> details,
             out string? detail) {
             detail = null;
-            logDistinctOutputs(subcommand, path, primaryOutput, fallbackOutput, retryPrimaryOutput,
+            ComposeFallback.logDistinctOutputs(subcommand, path, primaryOutput, fallbackOutput, retryPrimaryOutput,
                 retryFallbackOutput);
-            string report = joinFailureDetails(details);
+            string report = ComposeFallback.joinFailureDetails(details);
             if (report != "") {
                 detail = report;
             }

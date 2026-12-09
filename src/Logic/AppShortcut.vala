@@ -34,9 +34,9 @@ namespace Logic {
             string url;
             string icon;
             bool ownBrowser;
-            scanShortcutFields(rawText, out name, out url, out icon, out ownBrowser);
+            AppShortcut.scanShortcutFields(rawText, out name, out url, out icon, out ownBrowser);
             if (name == "") {
-                name = fallbackShortcutName(path);
+                name = AppShortcut.fallbackShortcutName(path);
             }
             return new AppShortcut(path, name, url, icon, ownBrowser, port);
         }

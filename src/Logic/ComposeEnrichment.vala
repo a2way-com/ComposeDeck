@@ -44,13 +44,13 @@ namespace Logic {
                     livePorts.insert(svc.name, true);
                 }
             }
-            var env = composeEnvMap(appPath);
+            var env = ComposeEnrichment.composeEnvMap(appPath);
             string? filePath = ComposeFiles.composeFilePath(appPath);
             if (filePath == null) {
                 return;
             }
             foreach (var file in ComposeFiles.composeModelFiles(appPath, filePath)) {
-                parseComposeFileForEnrichment(file, env, byName, livePorts);
+                ComposeEnrichment.parseComposeFileForEnrichment(file, env, byName, livePorts);
             }
         }
 
@@ -70,11 +70,11 @@ namespace Logic {
             }
             var state = new EnrichmentState(env, byName, livePorts);
             foreach (var line in text.split("\n")) {
-                if (!processEnrichmentLine(state, line)) {
+                if (!ComposeEnrichment.processEnrichmentLine(state, line)) {
                     break;
                 }
             }
-            finishService(state);
+            ComposeEnrichment.finishService(state);
         }
 
         /*
@@ -88,15 +88,15 @@ namespace Logic {
                 return true;
             }
             if (!state.inServices) {
-                scanServicesHeader(state, line);
+                ComposeEnrichment.scanServicesHeader(state, line);
                 return true;
             }
             int indent = ComposeYaml.measureIndent(line);
             if (indent == 0) {
-                finishService(state);
+                ComposeEnrichment.finishService(state);
                 return false;
             }
-            processSectionLine(state, trimmed, indent);
+            ComposeEnrichment.processSectionLine(state, trimmed, indent);
             return true;
         }
 
@@ -106,11 +106,11 @@ namespace Logic {
          */
         private static void processSectionLine (EnrichmentState state, string trimmed, int indent) {
             if (state.serviceIndent < 0) {
-                scanServiceName(state, trimmed, indent);
+                ComposeEnrichment.scanServiceName(state, trimmed, indent);
                 return;
             }
             if (indent == state.serviceIndent) {
-                restartService(state, trimmed);
+                ComposeEnrichment.restartService(state, trimmed);
                 return;
             }
             var current = state.current;
@@ -118,19 +118,19 @@ namespace Logic {
                 return;
             }
             if (state.inBuild) {
-                if (processBuildLine(state, trimmed, indent)) {
+                if (ComposeEnrichment.processBuildLine(state, trimmed, indent)) {
                     return;
                 }
             }
             if (state.inPorts) {
-                if (processPortsLine(state, trimmed, indent)) {
+                if (ComposeEnrichment.processPortsLine(state, trimmed, indent)) {
                     return;
                 }
             }
             if (trimmed.has_prefix("-")) {
                 return;
             }
-            processPropertyLine(state, trimmed, indent);
+            ComposeEnrichment.processPropertyLine(state, trimmed, indent);
         }
 
         /*
@@ -177,8 +177,8 @@ namespace Logic {
             if (colon <= 0) {
                 return;
             }
-            flushPendingLongPort(state);
-            flushBuildContext(state);
+            ComposeEnrichment.flushPendingLongPort(state);
+            ComposeEnrichment.flushBuildContext(state);
             string name = ComposeScalar.unquoteComposeScalar(
                 ComposeScalar.stripComposeComment(trimmed.substring(0, colon).strip()));
             if (name == "") {
@@ -224,12 +224,12 @@ namespace Logic {
          */
         private static bool processPortsLine (EnrichmentState state, string trimmed, int indent) {
             if (indent <= state.portsIndent) {
-                flushPendingLongPort(state);
+                ComposeEnrichment.flushPendingLongPort(state);
                 state.inPorts = false;
                 return false;
             }
             if (trimmed.has_prefix("-")) {
-                processPortsItem(state, trimmed, indent);
+                ComposeEnrichment.processPortsItem(state, trimmed, indent);
                 return true;
             }
             var pending = state.pendingLong;
@@ -250,7 +250,7 @@ namespace Logic {
          * or appends a short-form port.
          */
         private static void processPortsItem (EnrichmentState state, string trimmed, int indent) {
-            flushPendingLongPort(state);
+            ComposeEnrichment.flushPendingLongPort(state);
             string itemRaw = ComposeScalar.stripComposeComment(trimmed.substring(1).strip());
             if (itemRaw == "") {
                 state.pendingLong = new GLib.HashTable<string, string>(GLib.str_hash, GLib.str_equal);
@@ -267,7 +267,7 @@ namespace Logic {
                 state.pendingLong = pending;
                 return;
             }
-            appendShortPort(state, itemRaw);
+            ComposeEnrichment.appendShortPort(state, itemRaw);
         }
 
         /*
@@ -301,11 +301,11 @@ namespace Logic {
             string propKey = trimmed.substring(0, propColon).strip();
             string propValRaw = trimmed.substring(propColon + 1);
             if (propKey == "image") {
-                processImageProp(state, propValRaw);
+                ComposeEnrichment.processImageProp(state, propValRaw);
             } else if (propKey == "build") {
-                processBuildProp(state, propValRaw, indent);
+                ComposeEnrichment.processBuildProp(state, propValRaw, indent);
             } else if (propKey == "ports") {
-                processPortsProp(state, propValRaw, indent);
+                ComposeEnrichment.processPortsProp(state, propValRaw, indent);
             }
         }
 
@@ -363,7 +363,7 @@ namespace Logic {
             if (inner.has_prefix("[") && inner.has_suffix("]")) {
                 inner = inner.substring(1, inner.length - 2);
             }
-            appendShortPortList(state, inner);
+            ComposeEnrichment.appendShortPortList(state, inner);
             state.inPorts = false;
         }
 
@@ -398,8 +398,8 @@ namespace Logic {
          * already finished or reported an image.
          */
         private static void finishService (EnrichmentState state) {
-            flushPendingLongPort(state);
-            flushBuildContext(state);
+            ComposeEnrichment.flushPendingLongPort(state);
+            ComposeEnrichment.flushBuildContext(state);
         }
 
         /*

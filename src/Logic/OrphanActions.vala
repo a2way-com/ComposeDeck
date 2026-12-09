@@ -19,7 +19,7 @@ namespace Logic {
 
             int64 startedAt = GLib.get_monotonic_time();
             ActionRunner.runDetached(() => {
-                return removeOrphansJob(app, appName, appPath, startedAt);
+                return OrphanActions.removeOrphansJob(app, appName, appPath, startedAt);
             });
         }
 
@@ -47,10 +47,10 @@ namespace Logic {
             string? queryError = null;
             string? apiDetail = null;
             if (declared.length() > 0) {
-                removeOrphansForDeclared(appName, appPath, declaredNames, ref failed, ref apiDetail, ref removed,
+                OrphanActions.removeOrphansForDeclared(appName, appPath, declaredNames, ref failed, ref apiDetail, ref removed,
                     ref orphanCount, ref queryError);
             }
-            finishOrphanRemoval(startedAt, failed, apiDetail, removed, orphanCount, appName, queryError);
+            OrphanActions.finishOrphanRemoval(startedAt, failed, apiDetail, removed, orphanCount, appName, queryError);
             return 0;
         }
 
@@ -83,7 +83,7 @@ namespace Logic {
             GLib.HashTable<string, bool> declaredNames, ref GLib.List<string> failed, ref string? apiDetail,
             ref int removed, ref int orphanCount, ref string? queryError) {
             string? error = null;
-            var all = queryAppContainers(appName, out error);
+            var all = OrphanActions.queryAppContainers(appName, out error);
             if (all == null) {
                 queryError = error;
                 return;
@@ -97,7 +97,7 @@ namespace Logic {
                     continue;
                 }
                 orphanCount++;
-                removeOrphanService(service, ref failed, ref apiDetail, ref removed);
+                OrphanActions.removeOrphanService(service, ref failed, ref apiDetail, ref removed);
             }
         }
 

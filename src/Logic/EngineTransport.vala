@@ -29,7 +29,7 @@ namespace Logic {
                      * progress; wait for the result below.
                      */
                 }
-                if (!waitForConnect(socket)) {
+                if (!EngineTransport.waitForConnect(socket)) {
                     return null;
                 }
                 socket.set_blocking(true);
@@ -47,7 +47,7 @@ namespace Logic {
          */
         private static bool waitForConnect (GLib.Socket socket) throws GLib.Error {
             if (!socket.condition_timed_wait(GLib.IOCondition.OUT, 2 * 1000 * 1000, null)) {
-                closeQuietly(socket);
+                EngineTransport.closeQuietly(socket);
                 return false;
             }
             bool connected = false;
@@ -57,7 +57,7 @@ namespace Logic {
                 connected = false;
             }
             if (!connected) {
-                closeQuietly(socket);
+                EngineTransport.closeQuietly(socket);
                 return false;
             }
             return true;
@@ -99,19 +99,19 @@ namespace Logic {
             out string? body) {
             status = -1;
             body = null;
-            var socket = openSocket(sock, timeoutSeconds);
+            var socket = EngineTransport.openSocket(sock, timeoutSeconds);
             if (socket == null) {
                 return false;
             }
             try {
                 socket.send(request.data, null);
                 var response = new GLib.ByteArray();
-                if (!readAll(socket, response)) {
+                if (!EngineTransport.readAll(socket, response)) {
                     return false;
                 }
                 response.append(new uint8[] { 0 });
                 string resp = (string) response.data;
-                status = httpStatus(resp);
+                status = EngineTransport.httpStatus(resp);
                 int bodyStart = resp.index_of("\r\n\r\n");
                 if (bodyStart >= 0) {
                     body = resp.substring(bodyStart + 4);
@@ -120,7 +120,7 @@ namespace Logic {
             } catch (GLib.Error e) {
                 return false;
             } finally {
-                closeQuietly(socket);
+                EngineTransport.closeQuietly(socket);
             }
         }
 

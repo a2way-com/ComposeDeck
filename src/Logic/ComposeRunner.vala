@@ -105,30 +105,30 @@ namespace Logic {
         public static bool runComposeCommand (string path, string subcommand, bool forceRecreate, bool build,
             out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            string? filePath = resolveComposeFile(path, onLine);
+            string? filePath = ComposeRunner.resolveComposeFile(path, onLine);
             if (filePath == null) {
                 return false;
             }
             string cli;
             string fallbackCli;
-            if (!selectComposeClis(out cli, out fallbackCli)) {
+            if (!ComposeRunner.selectComposeClis(out cli, out fallbackCli)) {
                 return false;
             }
             string[] primary;
             string[] fallback;
-            buildComposeArgvs(cli, fallbackCli, path, filePath, subcommand, forceRecreate, build, out primary,
+            ComposeRunner.buildComposeArgvs(cli, fallbackCli, path, filePath, subcommand, forceRecreate, build, out primary,
                 out fallback);
             string? overrideStdin;
             ComposeFallback.applyPodmanScope(path, ref primary, ref fallback, out overrideStdin);
             if (onLine != null) {
-                onLine("$ %s".printf(displayComposeCommand(cli, subcommand, forceRecreate, build)));
+                onLine("$ %s".printf(ComposeRunner.displayComposeCommand(cli, subcommand, forceRecreate, build)));
             }
             var details = new GLib.List<string>();
             string primaryOutput;
             string fallbackOutput;
             string retryPrimaryOutput = "";
             string retryFallbackOutput = "";
-            if (runComposeAttempts(path, primary, fallback, cli, fallbackCli, overrideStdin, onLine, out details,
+            if (ComposeRunner.runComposeAttempts(path, primary, fallback, cli, fallbackCli, overrideStdin, onLine, out details,
                 out primaryOutput, out fallbackOutput, out retryPrimaryOutput, out retryFallbackOutput)) {
                 return true;
             }
@@ -211,13 +211,13 @@ namespace Logic {
             string subcommand, bool forceRecreate, bool build, out string[] primary, out string[] fallback) {
             string directoryArg = "--directory=" + path;
             string[] tail = ComposeFallback.composeTail(subcommand, forceRecreate, build);
-            primary = composeArgv(cli, directoryArg, filePath, tail);
-            fallback = composeArgv(fallbackCli, directoryArg, filePath, tail);
+            primary = ComposeRunner.composeArgv(cli, directoryArg, filePath, tail);
+            fallback = ComposeRunner.composeArgv(fallbackCli, directoryArg, filePath, tail);
         }
 
         public static bool composeUp (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            return runComposeCommand(path, OP_UP, false, false, out detail, onLine);
+            return ComposeRunner.runComposeCommand(path, OP_UP, false, false, out detail, onLine);
         }
 
         /*
@@ -227,7 +227,7 @@ namespace Logic {
          */
         public static bool composeRecreate (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            return runComposeCommand(path, OP_UP, true, false, out detail, onLine);
+            return ComposeRunner.runComposeCommand(path, OP_UP, true, false, out detail, onLine);
         }
 
         /*
@@ -236,7 +236,7 @@ namespace Logic {
          */
         public static bool composeRebuild (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            return runComposeCommand(path, OP_UP, true, true, out detail, onLine);
+            return ComposeRunner.runComposeCommand(path, OP_UP, true, true, out detail, onLine);
         }
 
         /*
@@ -245,7 +245,7 @@ namespace Logic {
          */
         public static bool composeDown (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            return runComposeCommand(path, OP_DOWN, false, false, out detail, onLine);
+            return ComposeRunner.runComposeCommand(path, OP_DOWN, false, false, out detail, onLine);
         }
 
         /*
@@ -256,7 +256,7 @@ namespace Logic {
          */
         public static bool composeWipe (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            return runComposeCommand(path, OP_WIPE, false, false, out detail, onLine);
+            return ComposeRunner.runComposeCommand(path, OP_WIPE, false, false, out detail, onLine);
         }
 
         /*
@@ -265,13 +265,13 @@ namespace Logic {
          */
         public static bool composeTeardown (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            if (!runComposeCommand(path, OP_DOWN, false, false, out detail, onLine)) {
+            if (!ComposeRunner.runComposeCommand(path, OP_DOWN, false, false, out detail, onLine)) {
                 return false;
             }
             if (onLine != null) {
                 onLine("Teardown complete, starting again…");
             }
-            return composeUp(path, out detail, onLine);
+            return ComposeRunner.composeUp(path, out detail, onLine);
         }
     }
 }

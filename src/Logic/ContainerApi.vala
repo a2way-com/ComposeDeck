@@ -32,7 +32,7 @@ namespace Logic {
 
             int status;
             string? body;
-            string request = buildContainerRequest(method, resource);
+            string request = ContainerApi.buildContainerRequest(method, resource);
             if (!EngineTransport.fetchHttp(sock, request, Engine.ACTION_TIMEOUT, out status, out body)) {
                 Engine.forgetSocket(sock);
                 return false;
@@ -42,7 +42,7 @@ namespace Logic {
                 return false;
             }
             if (status < 200 || status >= 300) {
-                detail = apiErrorDetail(body);
+                detail = ContainerApi.apiErrorDetail(body);
                 return false;
             }
             return true;
@@ -57,11 +57,11 @@ namespace Logic {
             if (body == null) {
                 return null;
             }
-            string text = extractJsonMessage(body.strip());
+            string text = ContainerApi.extractJsonMessage(body.strip());
             if (text == "") {
                 return null;
             }
-            return singleLineSnippet(text);
+            return ContainerApi.singleLineSnippet(text);
         }
 
         /*
@@ -100,7 +100,7 @@ namespace Logic {
 
         public static bool containerAction (string name, string action, out string? detail) {
             detail = null;
-            return containerRequest("POST", name + "/" + action, out detail);
+            return ContainerApi.containerRequest("POST", name + "/" + action, out detail);
         }
 
         /*
@@ -132,17 +132,17 @@ namespace Logic {
 
         public static bool startContainer (string name, out string? detail) {
             detail = null;
-            return containerAction(name, "start", out detail);
+            return ContainerApi.containerAction(name, "start", out detail);
         }
 
         public static bool stopContainer (string name, out string? detail) {
             detail = null;
-            return containerAction(name, "stop?t=10", out detail);
+            return ContainerApi.containerAction(name, "stop?t=10", out detail);
         }
 
         public static bool restartContainer (string name, out string? detail) {
             detail = null;
-            return containerAction(name, "restart?t=10", out detail);
+            return ContainerApi.containerAction(name, "restart?t=10", out detail);
         }
 
         /*
@@ -151,7 +151,7 @@ namespace Logic {
          */
         public static bool removeContainer (string name, out string? detail) {
             detail = null;
-            return containerRequest("DELETE", name + "?force=true", out detail);
+            return ContainerApi.containerRequest("DELETE", name + "?force=true", out detail);
         }
     }
 }

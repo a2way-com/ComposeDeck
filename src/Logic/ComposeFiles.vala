@@ -20,7 +20,7 @@ namespace Logic {
                     return candidate;
                 }
             }
-            return composeFilePathCaseInsensitive(path, composeNames);
+            return ComposeFiles.composeFilePathCaseInsensitive(path, composeNames);
         }
 
         /*
@@ -52,7 +52,7 @@ namespace Logic {
          */
         public static string composeProjectName (string path) {
             string fallback = GLib.Path.get_basename(path).down();
-            string? filePath = composeFilePath(path);
+            string? filePath = ComposeFiles.composeFilePath(path);
             if (filePath == null) {
                 return fallback;
             }
@@ -60,7 +60,7 @@ namespace Logic {
             if (projText == null) {
                 return fallback;
             }
-            string name = scanTopLevelName(projText);
+            string name = ComposeFiles.scanTopLevelName(projText);
             if (name == "") {
                 return fallback;
             }
@@ -81,7 +81,7 @@ namespace Logic {
                 if (rawLine[0] == ' ' || rawLine[0] == '\t') {
                     continue;
                 }
-                string? name = parseTopLevelName(rawLine);
+                string? name = ComposeFiles.parseTopLevelName(rawLine);
                 if (name != null) {
                     return name;
                 }
@@ -133,7 +133,7 @@ namespace Logic {
             files.append(filePath);
             string? modelText = FileUtil.readText(filePath);
             if (modelText != null) {
-                collectIncludeFiles(modelText, path, ref files);
+                ComposeFiles.collectIncludeFiles(modelText, path, ref files);
             }
             return files;
         }
@@ -160,7 +160,7 @@ namespace Logic {
                 if (!trimmed.has_prefix("-")) {
                     continue;
                 }
-                string item = normalizeIncludeItem(trimmed.substring(1).strip(), path);
+                string item = ComposeFiles.normalizeIncludeItem(trimmed.substring(1).strip(), path);
                 if (item != "") {
                     files.append(item);
                 }

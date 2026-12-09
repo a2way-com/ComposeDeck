@@ -81,7 +81,7 @@ namespace Logic {
                 } else if (line.has_prefix("Icon=")) {
                     icon = line.substring(5).strip();
                 } else if (line.has_prefix("Exec=")) {
-                    url = extractExecUrl(line);
+                    url = ShortcutContent.extractExecUrl(line);
                 }
             }
         }

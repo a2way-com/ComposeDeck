@@ -14,15 +14,15 @@ namespace Logic {
         public static string? containerLogs (string name, int tail = 200) {
             string? sock;
             GLib.Socket? socket;
-            if (!acquireLogSocket(out sock, out socket) || socket == null) {
+            if (!EngineLogs.acquireLogSocket(out sock, out socket) || socket == null) {
                 return null;
             }
             try {
                 GLib.ByteArray response;
-                if (!readLogResponse(socket, sock, name, tail, out response)) {
+                if (!EngineLogs.readLogResponse(socket, sock, name, tail, out response)) {
                     return null;
                 }
-                return decodeLogBody(response.data);
+                return EngineLogs.decodeLogBody(response.data);
             } finally {
                 EngineTransport.closeQuietly(socket);
             }
@@ -35,7 +35,7 @@ namespace Logic {
          */
         public static GLib.Socket? openLogSocket (out string? sock) {
             GLib.Socket? socket;
-            if (!acquireLogSocket(out sock, out socket)) {
+            if (!EngineLogs.acquireLogSocket(out sock, out socket)) {
                 return null;
             }
             return socket;
@@ -98,11 +98,11 @@ namespace Logic {
          * that would truncate a string.
          */
         private static string? decodeLogBody (uint8[] raw) {
-            int bodyStart = findBodyStart(raw);
+            int bodyStart = EngineLogs.findBodyStart(raw);
             if (bodyStart < 0) {
                 return null;
             }
-            string? demuxed = decodeMultiplexedLogs(raw, bodyStart);
+            string? demuxed = EngineLogs.decodeMultiplexedLogs(raw, bodyStart);
             if (demuxed != null) {
                 return demuxed;
             }
@@ -137,11 +137,11 @@ namespace Logic {
          * or holds no payload, so the caller falls back to raw.
          */
         private static string? decodeMultiplexedLogs (uint8[] raw, int bodyStart) {
-            if (!hasMultiplexedHeader(raw, bodyStart)) {
+            if (!EngineLogs.hasMultiplexedHeader(raw, bodyStart)) {
                 return null;
             }
             var result = new GLib.StringBuilder();
-            appendMultiplexedFrames(raw, bodyStart, result);
+            EngineLogs.appendMultiplexedFrames(raw, bodyStart, result);
             if (result.len > 0) {
                 return result.str;
             }

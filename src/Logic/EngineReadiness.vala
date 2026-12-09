@@ -41,16 +41,16 @@ namespace Logic {
          * wait for. Results are published into State on the main thread.
          */
         public static void beginReadiness (string appName, GLib.List<AppService> services) {
-            publishReadiness(appName, State.READINESS_CHECKING);
-            string ports = collectReadinessPorts(services);
-            setReadinessDetail(appName, ports != "" ? "probing " + ports : "no published ports");
+            EngineReadiness.publishReadiness(appName, State.READINESS_CHECKING);
+            string ports = EngineReadiness.collectReadinessPorts(services);
+            EngineReadiness.setReadinessDetail(appName, ports != "" ? "probing " + ports : "no published ports");
             if (ports == "") {
-                publishReadiness(appName, State.READINESS_READY);
+                EngineReadiness.publishReadiness(appName, State.READINESS_READY);
                 return;
             }
-            uint generation = nextReadinessGeneration(appName);
+            uint generation = EngineReadiness.nextReadinessGeneration(appName);
             new GLib.Thread<bool>(null, () => {
-                return runReadiness(appName, ports, generation);
+                return EngineReadiness.runReadiness(appName, ports, generation);
             });
         }
 
@@ -60,14 +60,14 @@ namespace Logic {
          */
         public static string readinessDetailFor (string appName) {
             readinessMutex.lock();
-            string? detail = details().lookup(appName);
+            string? detail = EngineReadiness.details().lookup(appName);
             readinessMutex.unlock();
             return detail != null ? detail : "";
         }
 
         private static void setReadinessDetail (string appName, string detail) {
             readinessMutex.lock();
-            details().insert(appName, detail.replace("\n", " "));
+            EngineReadiness.details().insert(appName, detail.replace("\n", " "));
             readinessMutex.unlock();
         }
 
@@ -95,17 +95,17 @@ namespace Logic {
 
         private static uint nextReadinessGeneration (string appName) {
             readinessMutex.lock();
-            string? text = generations().lookup(appName);
+            string? text = EngineReadiness.generations().lookup(appName);
             uint current = text != null ? uint.parse(text) : 0;
             uint next = current + 1;
-            generations().insert(appName, next.to_string());
+            EngineReadiness.generations().insert(appName, next.to_string());
             readinessMutex.unlock();
             return next;
         }
 
         private static bool isCurrentReadiness (string appName, uint generation) {
             readinessMutex.lock();
-            string? text = generations().lookup(appName);
+            string? text = EngineReadiness.generations().lookup(appName);
             uint current = text != null ? uint.parse(text) : 0;
             readinessMutex.unlock();
             return current == generation;
@@ -115,17 +115,17 @@ namespace Logic {
             int64 startedAt = GLib.get_monotonic_time();
             bool anyOpen = false;
             while ((GLib.get_monotonic_time() - startedAt) / 1000000 < READINESS_TIMEOUT_SECONDS) {
-                if (!isCurrentReadiness(appName, generation)) {
+                if (!EngineReadiness.isCurrentReadiness(appName, generation)) {
                     return false;
                 }
-                if (probeReadinessPorts(appName, ports, out anyOpen)) {
-                    publishReadiness(appName, State.READINESS_READY);
+                if (EngineReadiness.probeReadinessPorts(appName, ports, out anyOpen)) {
+                    EngineReadiness.publishReadiness(appName, State.READINESS_READY);
                     return false;
                 }
                 GLib.Thread.usleep(READINESS_POLL_SECONDS * 1000 * 1000);
             }
-            if (isCurrentReadiness(appName, generation)) {
-                publishReadiness(appName, anyOpen
+            if (EngineReadiness.isCurrentReadiness(appName, generation)) {
+                EngineReadiness.publishReadiness(appName, anyOpen
                     ? State.READINESS_PARTIAL : State.READINESS_UNREACHABLE);
             }
             return false;
@@ -146,7 +146,7 @@ namespace Logic {
                     continue;
                 }
                 string detail;
-                bool open = probeReadinessPort(port, out detail);
+                bool open = EngineReadiness.probeReadinessPort(port, out detail);
                 if (details.len > 0) {
                     details.append("; ");
                 }
@@ -157,7 +157,7 @@ namespace Logic {
                     allOpen = false;
                 }
             }
-            setReadinessDetail(appName, details.str);
+            EngineReadiness.setReadinessDetail(appName, details.str);
             return allOpen;
         }
 

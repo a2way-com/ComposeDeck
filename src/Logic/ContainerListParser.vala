@@ -26,7 +26,7 @@ namespace Logic {
                 if (obj == null) {
                     continue;
                 }
-                result.append(buildAppService(obj));
+                result.append(ContainerListParser.buildAppService(obj));
             }
         }
 
@@ -41,11 +41,11 @@ namespace Logic {
             string projectLabel;
             string configFiles;
             string workingDir;
-            parseContainerLabels(obj, out svcName, out projectLabel, out configFiles, out workingDir);
-            string containerName = parseContainerName(obj, ref svcName);
+            ContainerListParser.parseContainerLabels(obj, out svcName, out projectLabel, out configFiles, out workingDir);
+            string containerName = ContainerListParser.parseContainerName(obj, ref svcName);
             string image = obj.has_member("Image") ? obj.get_string_member("Image") : "";
             string status = obj.has_member("Status") ? obj.get_string_member("Status") : "";
-            var ports = parseContainerPorts(obj);
+            var ports = ContainerListParser.parseContainerPorts(obj);
             var service = new AppService(svcName, running);
             service.containerName = containerName;
             service.projectLabel = projectLabel;
@@ -53,7 +53,7 @@ namespace Logic {
             service.workingDir = workingDir;
             service.image = image;
             service.statusText = status;
-            service.healthStatus = fetchHealthStatus(containerName);
+            service.healthStatus = ContainerListParser.fetchHealthStatus(containerName);
             foreach (var port in ports) {
                 service.ports.append(port);
             }

@@ -69,7 +69,7 @@ namespace Logic {
                 "org.gnome.Epiphany.WebApp_",
                 "org.gnome.Ephemeral.WebApp_"
             };
-            foreach (var baseDir in profileBases()) {
+            foreach (var baseDir in ShortcutProfiles.profileBases()) {
                 foreach (var prefix in prefixes) {
                     var profile = GLib.File.new_for_path(baseDir + "/" + prefix + hash);
                     if (profile.query_exists()) {
@@ -93,7 +93,7 @@ namespace Logic {
                 "org.gnome.Epiphany.WebApp_",
                 "org.gnome.Ephemeral.WebApp_"
             };
-            foreach (var baseDir in profileBases()) {
+            foreach (var baseDir in ShortcutProfiles.profileBases()) {
                 foreach (var prefix in prefixes) {
                     var oldProfile = GLib.File.new_for_path(baseDir + "/" + prefix + oldHash);
                     var newProfile = GLib.File.new_for_path(baseDir + "/" + prefix + newHash);
@@ -115,8 +115,8 @@ namespace Logic {
          */
         internal static void cleanupStaleProfile (WebAppBrowser browser, string content, string name, string path) {
             if (!browser.profileMode && content.contains("--application-mode") && name != ""
-                && !webAppProfileShared(name, path)) {
-                cleanupWebAppProfile(name);
+                && !ShortcutProfiles.webAppProfileShared(name, path)) {
+                ShortcutProfiles.cleanupWebAppProfile(name);
             }
         }
 
@@ -150,7 +150,7 @@ namespace Logic {
             }
             if (browser.profileMode) {
                 string newName = shortcutName.replace("\n", " ").replace("\r", " ");
-                moveWebAppProfile(oldName, newName);
+                ShortcutProfiles.moveWebAppProfile(oldName, newName);
                 return "";
             }
             return oldName;

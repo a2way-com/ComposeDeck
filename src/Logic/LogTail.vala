@@ -35,7 +35,7 @@ namespace Logic {
             var open = this.socket;
             this.mutex.unlock();
             if (open != null) {
-                closeQuietly(open);
+                LogTail.closeQuietly(open);
             }
         }
 
@@ -57,7 +57,7 @@ namespace Logic {
             bool stopNow = this.stopped;
             this.mutex.unlock();
             if (stopNow) {
-                closeQuietly(opened);
+                LogTail.closeQuietly(opened);
                 return false;
             }
             try {
@@ -67,7 +67,7 @@ namespace Logic {
             } catch (GLib.Error e) {
                 // Stopped or the stream ended.
             } finally {
-                closeQuietly(opened);
+                LogTail.closeQuietly(opened);
             }
             return false;
         }

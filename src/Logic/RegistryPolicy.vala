@@ -17,7 +17,7 @@ namespace Logic {
          */
         public static void setShortNameFallback (string registry) {
             string normalized = registry.strip().down();
-            if (normalized != "" && !isRegistryHost(normalized)) {
+            if (normalized != "" && !RegistryPolicy.isRegistryHost(normalized)) {
                 return;
             }
             mutex.lock();
@@ -42,10 +42,10 @@ namespace Logic {
                 return false;
             }
             string host;
-            if (!stripRegistryPort(text, out host)) {
+            if (!RegistryPolicy.stripRegistryPort(text, out host)) {
                 return false;
             }
-            return hasValidRegistryChars(host);
+            return RegistryPolicy.hasValidRegistryChars(host);
         }
 
         /*

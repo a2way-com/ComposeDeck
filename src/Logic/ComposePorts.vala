@@ -28,18 +28,18 @@ namespace Logic {
          * published port. Null when the container port is unusable.
          */
         public static AppPort? parseShortPort (string raw, GLib.HashTable<string, string> env) {
-            string text = normalizePortText(raw, env);
+            string text = ComposePorts.normalizePortText(raw, env);
             if (text == "") {
                 return null;
             }
             string proto;
-            text = splitPortProtocol(text, out proto);
+            text = ComposePorts.splitPortProtocol(text, out proto);
             string hostPart;
             string contPart;
-            if (!splitPortParts(text, out hostPart, out contPart)) {
+            if (!ComposePorts.splitPortParts(text, out hostPart, out contPart)) {
                 return null;
             }
-            return buildValidatedPort(hostPart, contPart, proto);
+            return ComposePorts.buildValidatedPort(hostPart, contPart, proto);
         }
 
         /*
@@ -92,8 +92,8 @@ namespace Logic {
             } else {
                 return false;
             }
-            hostPart = stripPortRange(hostPart);
-            contPart = stripPortRange(contPart);
+            hostPart = ComposePorts.stripPortRange(hostPart);
+            contPart = ComposePorts.stripPortRange(contPart);
             return true;
         }
 
@@ -141,13 +141,13 @@ namespace Logic {
             if (!fields.contains("target")) {
                 return null;
             }
-            string targetText = expandPortField(fields, "target", env, "");
-            string publishedText = expandPortField(fields, "published", env, "");
-            string proto = expandPortField(fields, "protocol", env, "tcp").down();
+            string targetText = ComposePorts.expandPortField(fields, "target", env, "");
+            string publishedText = ComposePorts.expandPortField(fields, "published", env, "");
+            string proto = ComposePorts.expandPortField(fields, "protocol", env, "tcp").down();
             if (proto == "") {
                 proto = "tcp";
             }
-            return buildValidatedPort(publishedText.strip(), targetText.strip(), proto);
+            return ComposePorts.buildValidatedPort(publishedText.strip(), targetText.strip(), proto);
         }
 
         /*

@@ -40,7 +40,7 @@ namespace Logic {
             Application.getState().actionApp = appLabel;
             Application.getState().actionLog = "";
             lastPushedLine = "";
-            Application.getState().actionStatus = statusLabelFor(title);
+            Application.getState().actionStatus = ActionRunner.statusLabelFor(title);
             Application.getState().actionError = null;
             Application.getState().actionSuccess = null;
             if (appLabel == "") {
@@ -48,7 +48,7 @@ namespace Logic {
             } else {
                 Application.getState().clearReadiness(appLabel);
             }
-            startHeartbeat();
+            ActionRunner.startHeartbeat();
             Application.getState().changed();
         }
 
@@ -92,7 +92,7 @@ namespace Logic {
 
         public static ComposeRunner.LogLineFunc makeLogger () {
             ComposeRunner.LogLineFunc logger = (line) => {
-                pushLog(line);
+                ActionRunner.pushLog(line);
             };
             return logger;
         }
@@ -108,7 +108,7 @@ namespace Logic {
             bool reachable = Discovery.fetchApps(out apps, failedPaths);
 
             GLib.MainContext.default().invoke(() => {
-                stopHeartbeat();
+                ActionRunner.stopHeartbeat();
                 Discovery.applyApps((owned) apps, failedPaths, reachable);
                 Application.getState().actionError = error;
                 Application.getState().actionSuccess = success;
@@ -154,10 +154,10 @@ namespace Logic {
          * looks frozen.
          */
         private static void startHeartbeat () {
-            stopHeartbeat();
+            ActionRunner.stopHeartbeat();
             heartbeatStartedAt = GLib.get_monotonic_time();
             heartbeatLastLineAt = heartbeatStartedAt;
-            heartbeatSource = GLib.Timeout.add(HEARTBEAT_INTERVAL_MS, heartbeatTick);
+            heartbeatSource = GLib.Timeout.add(HEARTBEAT_INTERVAL_MS, ActionRunner.heartbeatTick);
         }
 
         private static void stopHeartbeat () {
@@ -209,7 +209,7 @@ namespace Logic {
             if (failed.length() == 0) {
                 return null;
             }
-            return "Failed to %s: %s".printf(verb, joinNames(failed));
+            return "Failed to %s: %s".printf(verb, ActionRunner.joinNames(failed));
         }
 
         /*
@@ -244,12 +244,12 @@ namespace Logic {
                 if (onlyStopped && service.running) {
                     continue;
                 }
-                pushLog("%s %s%s…".printf(verbGerund, service.name, where));
+                ActionRunner.pushLog("%s %s%s…".printf(verbGerund, service.name, where));
                 string? detail = null;
                 if (action(service.containerName, out detail)) {
                     changed = true;
                     if (logDone) {
-                        pushLog("%s %s.".printf(verbPast, service.name));
+                        ActionRunner.pushLog("%s %s.".printf(verbPast, service.name));
                     }
                 } else {
                     failed.append(service.name);
@@ -257,7 +257,7 @@ namespace Logic {
                         firstDetail = detail;
                     }
                     if (logFailed) {
-                        pushLog("Failed to %s %s%s".printf(
+                        ActionRunner.pushLog("Failed to %s %s%s".printf(
                         verbBase, service.name, detail != null ? ": %s".printf(detail) : ""));
                     }
                 }
@@ -271,7 +271,7 @@ namespace Logic {
          */
         public static bool composeUpMissing (ComposeApp app, string startLog, ComposeRunner.LogLineFunc? logger,
             GLib.List<string> failed, out string? detail) {
-            pushLog(startLog);
+            ActionRunner.pushLog(startLog);
             bool changed = ComposeRunner.composeUp(app.path, out detail, logger);
             if (!changed) {
                 failed.append(app.name);
@@ -294,20 +294,20 @@ namespace Logic {
             }
             string appName = app.name;
             string appPath = app.path;
-            beginAppAction(actionTitle.printf(appName), appName);
+            ActionRunner.beginAppAction(actionTitle.printf(appName), appName);
 
             int64 startedAt = GLib.get_monotonic_time();
-            runDetached(() => {
-                pushLog(logLine.printf(appName));
-                var logger = makeLogger();
+            ActionRunner.runDetached(() => {
+                ActionRunner.pushLog(logLine.printf(appName));
+                var logger = ActionRunner.makeLogger();
                 string? detail = null;
                 bool ok = run(appPath, out detail, logger);
                 if (ok && awaitReadiness) {
-                    startReadiness(appName, app);
+                    ActionRunner.startReadiness(appName, app);
                 }
-                string? error = ok ? null : withDetail(failMessage.printf(appName), detail);
+                string? error = ok ? null : ActionRunner.withDetail(failMessage.printf(appName), detail);
                 string? success = ok ? successMessage.printf(appName) : null;
-                finishAppAction(startedAt, error, success);
+                ActionRunner.finishAppAction(startedAt, error, success);
                 return 0;
             });
         }
@@ -323,13 +323,13 @@ namespace Logic {
             if (Application.getState().actionInProgress) {
                 return;
             }
-            beginAppAction(title, "");
+            ActionRunner.beginAppAction(title, "");
 
             int64 startedAt = GLib.get_monotonic_time();
-            runDetached(() => {
+            ActionRunner.runDetached(() => {
                 var ctx = new BulkContext();
                 if (needLogger) {
-                    ctx.logger = makeLogger();
+                    ctx.logger = ActionRunner.makeLogger();
                 }
                 foreach (var app in Application.getState().apps) {
                     perApp(app, ctx);
@@ -337,7 +337,7 @@ namespace Logic {
                 string? success = ctx.affected > 0
                     ? "%s %d app%s".printf(successNoun, ctx.affected, ctx.affected == 1 ? "" : "s")
                     : null;
-                finishAppAction(startedAt, withDetail(formatFailures(failVerb, ctx.failed), ctx.firstDetail), success);
+                ActionRunner.finishAppAction(startedAt, ActionRunner.withDetail(ActionRunner.formatFailures(failVerb, ctx.failed), ctx.firstDetail), success);
                 return 0;
             });
         }

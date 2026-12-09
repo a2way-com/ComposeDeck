@@ -82,7 +82,7 @@ namespace Logic {
                 if (data.length < 8) {
                     return;
                 }
-                uint32 size = frameSize(data);
+                uint32 size = LogStreamDecoder.frameSize(data);
                 if (data.length < 8 + (int) size) {
                     return;
                 }

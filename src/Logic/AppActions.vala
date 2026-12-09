@@ -50,7 +50,7 @@ namespace Logic {
         }
 
         public static void startApp (ComposeApp app) {
-            runSingleWithComposeFallback(app, "Starting %s…".printf(app.name),
+            AppActions.runSingleWithComposeFallback(app, "Starting %s…".printf(app.name),
                 "Starting %s via compose…".printf(app.name), false, true, "Starting", "Started", "start",
                 ContainerApi.startContainer);
         }
@@ -113,7 +113,7 @@ namespace Logic {
         }
 
         public static void restartApp (ComposeApp app) {
-            runSingleWithComposeFallback(app, "Restarting %s…".printf(app.name),
+            AppActions.runSingleWithComposeFallback(app, "Restarting %s…".printf(app.name),
                 "Recreating missing containers via compose…", false, false, "Restarting", "Restarted", "restart",
                 ContainerApi.restartContainer);
         }
@@ -215,7 +215,7 @@ namespace Logic {
             foreach (var fname in composeFiles) {
                 string candidate = appPath + "/" + fname;
                 if (GLib.File.new_for_path(candidate).query_exists()) {
-                    openPath(candidate);
+                    AppActions.openPath(candidate);
                     return;
                 }
             }

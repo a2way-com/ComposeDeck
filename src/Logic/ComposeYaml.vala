@@ -20,7 +20,7 @@ namespace Logic {
             bool inServices = false;
             int serviceIndent = -1;
             foreach (var line in scanText.split("\n")) {
-                if (!scanServiceLine(line, ref names, ref inServices, ref serviceIndent)) {
+                if (!ComposeYaml.scanServiceLine(line, ref names, ref inServices, ref serviceIndent)) {
                     break;
                 }
             }
@@ -38,7 +38,7 @@ namespace Logic {
             if (trimmed == "" || trimmed.has_prefix("#")) {
                 return true;
             }
-            int indent = measureIndent(line);
+            int indent = ComposeYaml.measureIndent(line);
             if (!inServices) {
                 if (line.has_prefix("services:")) {
                     inServices = true;
@@ -54,7 +54,7 @@ namespace Logic {
             if (indent != serviceIndent) {
                 return true;
             }
-            appendServiceName(trimmed, ref names);
+            ComposeYaml.appendServiceName(trimmed, ref names);
             return true;
         }
 
@@ -100,7 +100,7 @@ namespace Logic {
                 return names;
             }
             foreach (var file in ComposeFiles.composeModelFiles(path, filePath)) {
-                foreach (var name in scanFileServiceNames(file)) {
+                foreach (var name in ComposeYaml.scanFileServiceNames(file)) {
                     if (seen.contains(name)) {
                         continue;
                     }
@@ -119,7 +119,7 @@ namespace Logic {
          * scanned; Docker never sees it.
          */
         public static string? composeOverrideStdin (string path) {
-            var names = scanServiceNames(path);
+            var names = ComposeYaml.scanServiceNames(path);
             if (names.length() == 0) {
                 return null;
             }

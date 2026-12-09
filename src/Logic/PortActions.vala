@@ -22,7 +22,7 @@ namespace Logic {
 
             int64 startedAt = GLib.get_monotonic_time();
             ActionRunner.runDetached(() => {
-                return allocateAppPortsJob(app, appName, appPath, startedAt);
+                return PortActions.allocateAppPortsJob(app, appName, appPath, startedAt);
             });
         }
 
@@ -36,20 +36,20 @@ namespace Logic {
             ActionRunner.pushLog("Scanning ports for %s…".printf(appName));
             GLib.HashTable<string, bool> taken;
             GLib.HashTable<string, bool> ownLive;
-            collectPortInputs(app, appPath, out taken, out ownLive);
+            PortActions.collectPortInputs(app, appPath, out taken, out ownLive);
             EnvDocument document;
-            var keys = loadPortKeys(appPath, startedAt, out document);
+            var keys = PortActions.loadPortKeys(appPath, startedAt, out document);
             if (keys == null) {
                 return 0;
             }
             GLib.List<string> assigned;
             bool changed;
-            if (!assignAndSavePorts(app, document, keys, taken, ownLive, startedAt, out assigned, out changed)) {
+            if (!PortActions.assignAndSavePorts(app, document, keys, taken, ownLive, startedAt, out assigned, out changed)) {
                 return 0;
             }
             bool cleaned;
-            string? error = cleanStaleAfterAllocation(app, changed, out cleaned);
-            finishPortAllocation(appName, appPath, app, assigned, changed, cleaned, startedAt, error);
+            string? error = PortActions.cleanStaleAfterAllocation(app, changed, out cleaned);
+            PortActions.finishPortAllocation(appName, appPath, app, assigned, changed, cleaned, startedAt, error);
             return 0;
         }
 
@@ -130,7 +130,7 @@ namespace Logic {
             string? apiDetail = null;
             cleaned = false;
             if (changed && !app.running) {
-                cleaned = removeStaleContainers(app, out stale, out apiDetail);
+                cleaned = PortActions.removeStaleContainers(app, out stale, out apiDetail);
             }
             if (stale.length() == 0) {
                 return null;

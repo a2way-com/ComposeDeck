@@ -349,8 +349,8 @@ namespace Logic {
             if (quote == '\'' && !value.contains("'")) {
                 return "'" + value + "'";
             }
-            if (quote == '"' || quote == '\'' || needsQuotes(value)) {
-                return "\"" + escapeDouble(value) + "\"";
+            if (quote == '"' || quote == '\'' || EnvDocument.needsQuotes(value)) {
+                return "\"" + EnvDocument.escapeDouble(value) + "\"";
             }
             return value;
         }

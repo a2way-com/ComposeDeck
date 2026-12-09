@@ -27,16 +27,16 @@ namespace Logic {
             output = "";
             var full = new GLib.StringBuilder();
             try {
-                var process = spawnComposeProcess(path, argv, stdinText);
+                var process = ComposeProcess.spawnComposeProcess(path, argv, stdinText);
                 if (stdinText != null) {
-                    feedComposeStdin(process, stdinText);
+                    ComposeProcess.feedComposeStdin(process, stdinText);
                 }
-                drainComposeOutput(process, full, onLine);
+                ComposeProcess.drainComposeOutput(process, full, onLine);
                 process.wait(null);
                 output = full.str.strip();
                 return process.get_exit_status();
             } catch (GLib.Error e) {
-                return reportComposeFailure(e, onLine, out output);
+                return ComposeProcess.reportComposeFailure(e, onLine, out output);
             }
         }
 

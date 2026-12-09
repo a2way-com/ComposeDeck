@@ -161,7 +161,7 @@ namespace Logic {
          * when the unit is absent or the bus call fails.
          */
         private static bool callUnit (string method, string unit) {
-            var manager = systemdManager();
+            var manager = Engine.systemdManager();
             if (manager == null) {
                 return false;
             }
@@ -185,7 +185,7 @@ namespace Logic {
          * race with the service removing the socket path when it exits.
          */
         private static void stopUnitAndWait (string unit) {
-            var manager = systemdManager();
+            var manager = Engine.systemdManager();
             if (manager == null) {
                 return;
             }
@@ -198,7 +198,7 @@ namespace Logic {
             }
 
             for (int i = 0; i < 30; i++) {
-                string? state = unitActiveState(manager, unit);
+                string? state = Engine.unitActiveState(manager, unit);
                 if (state == null || state == "inactive" || state == "failed") {
                     return;
                 }
@@ -235,17 +235,17 @@ namespace Logic {
          * already be running; starting it needs administrative privileges.
          */
         private static void startService (string engine) {
-            if (overrideSocket() != null) {
+            if (Engine.overrideSocket() != null) {
                 return;
             }
 
             if (engine == "podman") {
-                startEngineSocket("podman");
+                Engine.startEngineSocket("podman");
             } else if (engine == "docker") {
-                startEngineSocket("docker");
+                Engine.startEngineSocket("docker");
             } else {
-                startEngineSocket("podman");
-                startEngineSocket("docker");
+                Engine.startEngineSocket("podman");
+                Engine.startEngineSocket("docker");
             }
         }
 
@@ -259,21 +259,21 @@ namespace Logic {
          * for installs without a socket unit.
          */
         private static void startEngineSocket (string engine) {
-            stopUnitAndWait(engine + ".service");
-            if (callUnit("RestartUnit", engine + ".socket")) {
+            Engine.stopUnitAndWait(engine + ".service");
+            if (Engine.callUnit("RestartUnit", engine + ".socket")) {
                 return;
             }
-            callUnit("StartUnit", engine + ".service");
+            Engine.callUnit("StartUnit", engine + ".service");
         }
 
         private static bool probeEngine (ContainerEngine engine) {
-            foreach (var sock in engineSockets(engine)) {
-                if (ping(sock)) {
+            foreach (var sock in Engine.engineSockets(engine)) {
+                if (Engine.ping(sock)) {
                     engineMutex.lock();
                     activeEngine = engine;
                     activeSocket = sock;
                     engineMutex.unlock();
-                    GLib.debug("container engine: %s at %s", engineLabel(engine), sock);
+                    GLib.debug("container engine: %s at %s", Engine.engineLabel(engine), sock);
                     return true;
                 }
             }
@@ -281,10 +281,10 @@ namespace Logic {
         }
 
         private static bool detectEngine (string engine) {
-            if (tryOverrideSocket()) {
+            if (Engine.tryOverrideSocket()) {
                 return true;
             }
-            return probeNamedOrAuto(engine);
+            return Engine.probeNamedOrAuto(engine);
         }
 
         /*
@@ -292,19 +292,19 @@ namespace Logic {
          * it becomes the active engine regardless of the setting.
          */
         private static bool tryOverrideSocket () {
-            string? override = overrideSocket();
+            string? override = Engine.overrideSocket();
             if (override == null) {
                 return false;
             }
-            if (!ping(override)) {
+            if (!Engine.ping(override)) {
                 return false;
             }
-            ContainerEngine detected = engineForSocket(override);
+            ContainerEngine detected = Engine.engineForSocket(override);
             engineMutex.lock();
             activeEngine = detected;
             activeSocket = override;
             engineMutex.unlock();
-            GLib.debug("container engine: %s at %s (override)", engineLabel(detected), override);
+            GLib.debug("container engine: %s at %s (override)", Engine.engineLabel(detected), override);
             return true;
         }
 
@@ -316,15 +316,15 @@ namespace Logic {
          */
         private static bool probeNamedOrAuto (string engine) {
             if (engine == "podman") {
-                return probeEngine(ContainerEngine.PODMAN);
+                return Engine.probeEngine(ContainerEngine.PODMAN);
             }
             if (engine == "docker") {
-                return probeEngine(ContainerEngine.DOCKER);
+                return Engine.probeEngine(ContainerEngine.DOCKER);
             }
-            if (probeEngine(ContainerEngine.PODMAN)) {
+            if (Engine.probeEngine(ContainerEngine.PODMAN)) {
                 return true;
             }
-            return probeEngine(ContainerEngine.DOCKER);
+            return Engine.probeEngine(ContainerEngine.DOCKER);
         }
 
         /*
@@ -341,13 +341,13 @@ namespace Logic {
             string engine = preferredEngine != null ? preferredEngine : "auto";
             engineMutex.unlock();
 
-            if (detectEngine(engine)) {
+            if (Engine.detectEngine(engine)) {
                 detectionMutex.unlock();
                 return true;
             }
 
-            resetEngineState();
-            restartEngineSocket(engine);
+            Engine.resetEngineState();
+            Engine.restartEngineSocket(engine);
             detectionMutex.unlock();
             return false;
         }
@@ -375,7 +375,7 @@ namespace Logic {
             if (now - lastActivation > 30 * 1000 * 1000) {
                 lastActivation = now;
                 GLib.debug("container engine not reachable, restarting its socket");
-                startService(engine);
+                Engine.startService(engine);
             }
         }
 
@@ -389,16 +389,16 @@ namespace Logic {
         public static GLib.List<AppService> listContainers (out bool ok) {
             ok = false;
             var result = new GLib.List<AppService>();
-            if (!ensureService()) {
+            if (!Engine.ensureService()) {
                 return result;
             }
-            string? sock = activeSocketPath();
+            string? sock = Engine.activeSocketPath();
             if (sock == null) {
                 return result;
             }
             int httpStatus;
             string? body;
-            if (!fetchContainerList(sock, out httpStatus, out body) || body == null) {
+            if (!Engine.fetchContainerList(sock, out httpStatus, out body) || body == null) {
                 return result;
             }
             try {
@@ -419,7 +419,7 @@ namespace Logic {
             if (!EngineTransport.fetchHttp(sock,
                 "GET /containers/json?all=true HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n",
                 LIST_TIMEOUT, out httpStatus, out body)) {
-                forgetSocket(sock);
+                Engine.forgetSocket(sock);
                 return false;
             }
             if (httpStatus != 200 || body == null) {

@@ -69,10 +69,10 @@ namespace Logic {
                     continue;
                 }
                 if (i + 1 < text.length && text[i + 1] == '{') {
-                    i = appendBracedVar(output, env, text, i);
+                    i = ComposeScalar.appendBracedVar(output, env, text, i);
                     continue;
                 }
-                i = appendBareVar(output, env, text, i, ch);
+                i = ComposeScalar.appendBareVar(output, env, text, i, ch);
             }
             return output.str;
         }
@@ -117,7 +117,7 @@ namespace Logic {
                 output.append_c(text[i]);
                 return i + 1;
             }
-            output.append(expandBraced(env, text.substring(i + 2, end - (i + 2))));
+            output.append(ComposeScalar.expandBraced(env, text.substring(i + 2, end - (i + 2))));
             return end + 1;
         }
 
@@ -127,15 +127,15 @@ namespace Logic {
          * pick defaults, alternates, or the value itself.
          */
         private static string expandBraced (GLib.HashTable<string, string> env, string inner) {
-            int vn = scanVarNameEnd(inner, 0);
+            int vn = ComposeScalar.scanVarNameEnd(inner, 0);
             string varName = inner.substring(0, vn);
             string rest = vn < inner.length ? inner.substring(vn) : "";
-            string? stored = lookupComposeVar(env, varName);
+            string? stored = ComposeScalar.lookupComposeVar(env, varName);
             string currentValue = stored ?? "";
             if (rest == "") {
                 return currentValue;
             }
-            return applyVarOperator(env, rest, stored, currentValue);
+            return ComposeScalar.applyVarOperator(env, rest, stored, currentValue);
         }
 
         /*
@@ -149,13 +149,13 @@ namespace Logic {
                 if (currentValue != "") {
                     return currentValue;
                 }
-                return substituteComposeEnv(rest.substring(2), env);
+                return ComposeScalar.substituteComposeEnv(rest.substring(2), env);
             }
             if (rest.has_prefix("-")) {
                 if (stored != null) {
                     return currentValue;
                 }
-                return substituteComposeEnv(rest.substring(1), env);
+                return ComposeScalar.substituteComposeEnv(rest.substring(1), env);
             }
             if (rest.has_prefix(":+") || rest.has_prefix("+")) {
                 int plus = rest.index_of("+");
@@ -163,7 +163,7 @@ namespace Logic {
                 bool useColon = rest.has_prefix(":");
                 bool nonEmpty = currentValue != "";
                 if ((useColon && nonEmpty) || (!useColon && stored != null)) {
-                    return substituteComposeEnv(alt, env);
+                    return ComposeScalar.substituteComposeEnv(alt, env);
                 }
                 return "";
             }
@@ -176,12 +176,12 @@ namespace Logic {
          */
         private static int appendBareVar (GLib.StringBuilder output, GLib.HashTable<string, string> env, string text,
             int i, char ch) {
-            int j = scanVarNameEnd(text, i + 1);
+            int j = ComposeScalar.scanVarNameEnd(text, i + 1);
             if (j == i + 1) {
                 output.append_c(ch);
                 return i + 1;
             }
-            output.append(lookupComposeVar(env, text.substring(i + 1, j - (i + 1))) ?? "");
+            output.append(ComposeScalar.lookupComposeVar(env, text.substring(i + 1, j - (i + 1))) ?? "");
             return j;
         }
 
@@ -190,9 +190,9 @@ namespace Logic {
          * and quote removal.
          */
         public static string parseComposeScalar (string raw, GLib.HashTable<string, string> env) {
-            string noComment = stripComposeComment(raw);
-            string substituted = substituteComposeEnv(noComment, env);
-            return unquoteComposeScalar(substituted.strip());
+            string noComment = ComposeScalar.stripComposeComment(raw);
+            string substituted = ComposeScalar.substituteComposeEnv(noComment, env);
+            return ComposeScalar.unquoteComposeScalar(substituted.strip());
         }
     }
 }

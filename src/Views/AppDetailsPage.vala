@@ -140,7 +140,7 @@ namespace Views {
             this.serviceGroups = new GLib.List<Adw.PreferencesGroup>();
 
             foreach (var service in selected.services) {
-                var section = new Views.AppServiceSection(service, selected, this.get_toplevel_window());
+                var section = new Views.AppServiceSection(service, selected, this.getToplevelWindow());
                 this.servicesBox.append(section);
                 this.serviceGroups.append(section);
             }
@@ -435,7 +435,7 @@ namespace Views {
         private void appendShortcutRow (Logic.ComposeApp app, Logic.AppShortcut shortcut) {
             var row = new Views.ShortcutRow(shortcut);
             row.change_requested.connect(() => {
-                var dialog = new Views.ShortcutEditor(app.name, shortcut.port, this.get_toplevel_window());
+                var dialog = new Views.ShortcutEditor(app.name, shortcut.port, this.getToplevelWindow());
                 dialog.present(this);
             });
             row.open_requested.connect(() => this.launchShortcut(shortcut));
@@ -486,7 +486,7 @@ namespace Views {
             dialog.present(this);
         }
 
-        private Gtk.Window? get_toplevel_window () {
+        private Gtk.Window? getToplevelWindow () {
             var top = this.get_root();
             if (top != null && top is Gtk.Window) {
                 return (Gtk.Window) top;

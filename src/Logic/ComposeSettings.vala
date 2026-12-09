@@ -39,7 +39,7 @@ namespace Logic {
                 "# host policy refuses an unqualified name without a TTY.\n" +
                 "unqualified-search-registries = [\"%s\"]\n".printf(registry) +
                 "short-name-mode = \"permissive\"\n";
-            return writeSettingsFile("registries-fallback.conf", content);
+            return ComposeSettings.writeSettingsFile("registries-fallback.conf", content);
         }
         /*
          * Writes the user-namespace policy ComposeDeck passes to the
@@ -56,7 +56,7 @@ namespace Logic {
                 "# user, so bind-mounted project files stay owned by that user.\n" +
                 "[containers]\n" +
                 "userns = \"keep-id\"\n";
-            return writeSettingsFile("containers.conf", content);
+            return ComposeSettings.writeSettingsFile("containers.conf", content);
         }
     }
 }

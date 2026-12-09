@@ -42,7 +42,7 @@ namespace Logic {
 
         public static void startAllApps () {
             ActionRunner.runBulkAction("Starting all apps…", "Started", "start", true, (app, ctx) => {
-                startOrRestartOne(app, ctx, true, "Starting", "Started", "start", ContainerApi.startContainer, true);
+                BulkActions.startOrRestartOne(app, ctx, true, "Starting", "Started", "start", ContainerApi.startContainer, true);
             });
         }
 
@@ -77,7 +77,7 @@ namespace Logic {
 
         public static void restartAllApps () {
             ActionRunner.runBulkAction("Restarting all apps…", "Restarted", "restart", true, (app, ctx) => {
-                startOrRestartOne(app, ctx, false, "Restarting", "Restarted", "restart", ContainerApi.restartContainer,
+                BulkActions.startOrRestartOne(app, ctx, false, "Restarting", "Restarted", "restart", ContainerApi.restartContainer,
                     false);
             });
         }

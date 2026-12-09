@@ -52,7 +52,7 @@ namespace Logic {
          * The basename of the managed shortcut file for one app and port.
          */
         public static string portShortcutFileName (string appName, uint port) {
-            return "composedeck-%s-%u.desktop".printf(shortcutSlug(appName), port);
+            return "composedeck-%s-%u.desktop".printf(ShortcutStore.shortcutSlug(appName), port);
         }
 
         /*
@@ -62,7 +62,7 @@ namespace Logic {
          */
         public static string shortcutPathFor (string appName, uint port) {
             return GLib.Environment.get_home_dir() + "/.local/share/applications/" +
-                portShortcutFileName(appName, port);
+                ShortcutStore.portShortcutFileName(appName, port);
         }
 
         /*
@@ -110,9 +110,9 @@ namespace Logic {
         public static GLib.List<AppShortcut> listAppShortcuts (ComposeApp app) {
             var result = new GLib.List<AppShortcut>();
             string dirPath = GLib.Environment.get_home_dir() + "/.local/share/applications";
-            string prefix = "composedeck-" + shortcutSlug(app.name) + "-";
+            string prefix = "composedeck-" + ShortcutStore.shortcutSlug(app.name) + "-";
 
-            var entries = managedShortcutEntries(dirPath, prefix);
+            var entries = ShortcutStore.managedShortcutEntries(dirPath, prefix);
             if (entries != null) {
                 foreach (var entry in entries) {
                     string portText = entry.substring(prefix.length, entry.length - prefix.length - 8);
@@ -147,7 +147,7 @@ namespace Logic {
                 return false;
             }
             string dirPath = GLib.Environment.get_home_dir() + "/.local/share/applications";
-            var entries = managedShortcutEntries(dirPath, "composedeck-", excludePath);
+            var entries = ShortcutStore.managedShortcutEntries(dirPath, "composedeck-", excludePath);
             if (entries == null) {
                 return false;
             }
@@ -181,14 +181,14 @@ namespace Logic {
             ShortcutLegacy.cleanupLegacyPortalEntries();
             string dirPath = GLib.Environment.get_home_dir() + "/.local/share/applications";
             int updated = 0;
-            var entries = managedShortcutEntries(dirPath, "composedeck-");
+            var entries = ShortcutStore.managedShortcutEntries(dirPath, "composedeck-");
             if (entries == null) {
                 state.actionError = "Could not update the existing shortcuts.";
                 state.changed();
                 return 0;
             }
             foreach (var entry in entries) {
-                if (rewriteShortcutEntry(dirPath, entry, browser)) {
+                if (ShortcutStore.rewriteShortcutEntry(dirPath, entry, browser)) {
                     updated++;
                 }
             }
@@ -228,7 +228,7 @@ namespace Logic {
             if (newContent == content) {
                 return false;
             }
-            return writeRewrittenEntry(path, newContent, browser, content, name);
+            return ShortcutStore.writeRewrittenEntry(path, newContent, browser, content, name);
         }
 
         /*
@@ -256,13 +256,13 @@ namespace Logic {
             string shortcutName;
             string shortcutUrl;
             string shortcutIcon;
-            resolveShortcutFields(appName, port, name, url, icon, out shortcutName, out shortcutUrl, out shortcutIcon);
-            if (!ensureApplicationsDir(out errorMessage)) {
+            ShortcutStore.resolveShortcutFields(appName, port, name, url, icon, out shortcutName, out shortcutUrl, out shortcutIcon);
+            if (!ShortcutStore.ensureApplicationsDir(out errorMessage)) {
                 return false;
             }
             string path;
             string shortcutFileBase;
-            prepareShortcutPath(appName, port, out path, out shortcutFileBase);
+            ShortcutStore.prepareShortcutPath(appName, port, out path, out shortcutFileBase);
             string content;
             string oldProfileName = "";
             if (ownBrowser) {
@@ -275,7 +275,7 @@ namespace Logic {
             } else {
                 content = ShortcutContent.buildPlainShortcut(shortcutName, shortcutUrl, shortcutIcon);
             }
-            return writeShortcutFile(path, content, oldProfileName, out errorMessage);
+            return ShortcutStore.writeShortcutFile(path, content, oldProfileName, out errorMessage);
         }
 
         /*
@@ -316,7 +316,7 @@ namespace Logic {
          */
         private static void prepareShortcutPath (string appName, uint port, out string path,
             out string shortcutFileBase) {
-            path = shortcutPathFor(appName, port);
+            path = ShortcutStore.shortcutPathFor(appName, port);
             shortcutFileBase = GLib.Path.get_basename(path);
             if (shortcutFileBase.has_suffix(".desktop")) {
                 shortcutFileBase = shortcutFileBase.substring(0, shortcutFileBase.length - 8);
@@ -351,17 +351,17 @@ namespace Logic {
          */
         public static bool? removePortShortcut (string appName, uint port, out string? errorMessage) {
             errorMessage = null;
-            string path = shortcutPathFor(appName, port);
+            string path = ShortcutStore.shortcutPathFor(appName, port);
             var file = GLib.File.new_for_path(path);
             if (!file.query_exists()) {
                 return null;
             }
             string name;
             bool profileMode = ShortcutProfiles.readShortcutProfileMode(path, out name);
-            if (!removeShortcutFile(file, out errorMessage)) {
+            if (!ShortcutStore.removeShortcutFile(file, out errorMessage)) {
                 return false;
             }
-            cleanupRemovedShortcut(appName, port, path, profileMode, name);
+            ShortcutStore.cleanupRemovedShortcut(appName, port, path, profileMode, name);
             return true;
         }
 

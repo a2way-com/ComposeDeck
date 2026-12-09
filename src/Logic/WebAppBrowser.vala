@@ -52,7 +52,7 @@ namespace Logic {
             var result = new GLib.List<WebAppBrowser>();
 
             if (!hasProbe) {
-                string probe = probeHost();
+                string probe = WebAppBrowser.probeHost();
                 hasProbe = true;
                 var seenNames = new GLib.HashTable<string, bool>(GLib.str_hash, GLib.str_equal);
                 foreach (var rawLine in probe.split("\n")) {
@@ -60,7 +60,7 @@ namespace Logic {
                     if (line == "") {
                         continue;
                     }
-                    var browser = fromDetection(line);
+                    var browser = WebAppBrowser.fromDetection(line);
                     if (browser == null) {
                         continue;
                     }
@@ -153,14 +153,14 @@ namespace Logic {
                 return browserTable;
             }
             var table = new GLib.HashTable<string, WebAppBrowser>(GLib.str_hash, GLib.str_equal);
-            insertBinBrowsers(table);
-            insertFlatpakBrowsers(table);
+            WebAppBrowser.insertBinBrowsers(table);
+            WebAppBrowser.insertFlatpakBrowsers(table);
             browserTable = table;
             return table;
         }
 
         private static WebAppBrowser? fromDetection (string line) {
-            return detectionTable().lookup(line);
+            return WebAppBrowser.detectionTable().lookup(line);
         }
 
         /*
@@ -174,10 +174,10 @@ namespace Logic {
                  * Trust the stored ID without probing the host; Settings is
                  * the place where the installed-browser list is refreshed.
                  */
-                return fromDetection(preferredId);
+                return WebAppBrowser.fromDetection(preferredId);
             }
 
-            var browsers = detect();
+            var browsers = WebAppBrowser.detect();
             if (browsers.length() == 0) {
                 return null;
             }

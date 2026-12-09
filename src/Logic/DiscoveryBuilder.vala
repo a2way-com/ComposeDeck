@@ -16,21 +16,21 @@ namespace Logic {
                 failedPaths.insert(path, true);
             }
             var declared = ComposeYaml.scanServiceNames(path);
-            var declaredNames = declaredNameSet(declared);
-            var services = selectAppContainers(allContainers, path);
-            int orphanCount = markOrphans(services, declared, declaredNames);
-            appendMissingServices(ref services, declared);
+            var declaredNames = DiscoveryBuilder.declaredNameSet(declared);
+            var services = DiscoveryBuilder.selectAppContainers(allContainers, path);
+            int orphanCount = DiscoveryBuilder.markOrphans(services, declared, declaredNames);
+            DiscoveryBuilder.appendMissingServices(ref services, declared);
             ComposeEnrichment.enrichDeclaredServices(path, services);
-            int runningCount = countRunning(services);
+            int runningCount = DiscoveryBuilder.countRunning(services);
             var app = new ComposeApp(entry, path, runningCount > 0);
-            app.projectName = resolveProjectName(path, services);
+            app.projectName = DiscoveryBuilder.resolveProjectName(path, services);
             app.runningCount = runningCount;
             app.serviceCount = (int) services.length();
             app.orphanCount = orphanCount;
             app.services = (owned) services;
-            sortServicesAlphabetically(ref app.services);
+            DiscoveryBuilder.sortServicesAlphabetically(ref app.services);
             unowned GLib.List<AppService> current = app.services;
-            app.services = orderByComposeFile(current, declared);
+            app.services = DiscoveryBuilder.orderByComposeFile(current, declared);
             Discovery.refreshAppEnvironment(app);
             return app;
         }
@@ -190,7 +190,7 @@ namespace Logic {
                 return mine;
             }
             foreach (var svc in all) {
-                if (originMatches(svc, path, filePath)) {
+                if (DiscoveryBuilder.originMatches(svc, path, filePath)) {
                     mine.append(svc);
                 }
             }

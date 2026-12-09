@@ -59,7 +59,7 @@ namespace Logic {
                     return "Partly reachable";
                 }
             }
-            return labelForCounts(app.serviceCount, app.runningCount);
+            return AppStatus.labelForCounts(app.serviceCount, app.runningCount);
         }
 
         public static string dotColorForApp (ComposeApp app, string actionLabel, string readiness) {
@@ -71,7 +71,7 @@ namespace Logic {
                 || readiness == State.READINESS_PARTIAL)) {
                 return PARTIAL;
             }
-            return dotColorForCounts(app.serviceCount, app.runningCount);
+            return AppStatus.dotColorForCounts(app.serviceCount, app.runningCount);
         }
 
         /*

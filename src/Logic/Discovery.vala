@@ -19,7 +19,7 @@ namespace Logic {
                 int64 now = GLib.get_monotonic_time() / 1000 / 1000;
                 if (now - lastPoll >= Application.getState().refreshInterval) {
                     lastPoll = now;
-                    discoverApps();
+                    Discovery.discoverApps();
                 }
                 return true;
             });
@@ -36,9 +36,9 @@ namespace Logic {
             string appsDir = Application.getState().appsDir;
             GLib.List<AppService> allContainers;
             bool queryOk;
-            bool reachable = probeEngineContainers(out allContainers, out queryOk);
-            scanAppsDirectory(appsDir, allContainers, queryOk, failedPaths, ref apps);
-            sortAppsByName(ref apps);
+            bool reachable = Discovery.probeEngineContainers(out allContainers, out queryOk);
+            Discovery.scanAppsDirectory(appsDir, allContainers, queryOk, failedPaths, ref apps);
+            Discovery.sortAppsByName(ref apps);
             return reachable;
         }
 
@@ -67,7 +67,7 @@ namespace Logic {
                 uint seen = 0;
                 while ((entry = handle.read_name()) != null) {
                     seen++;
-                    var app = tryBuildApp(appsDir, entry, allContainers, queryOk, failedPaths);
+                    var app = Discovery.tryBuildApp(appsDir, entry, allContainers, queryOk, failedPaths);
                     if (app != null) {
                         apps.append(app);
                     }
@@ -180,7 +180,7 @@ namespace Logic {
             refreshMutex.unlock();
 
             ActionRunner.runDetached(() => {
-                return discoverAppsInBackground();
+                return Discovery.discoverAppsInBackground();
             });
         }
 
@@ -192,11 +192,11 @@ namespace Logic {
         private static int discoverAppsInBackground () {
             var failedPaths = new GLib.HashTable<string, bool>(GLib.str_hash, GLib.str_equal);
             GLib.List<ComposeApp> apps;
-            bool reachable = fetchApps(out apps, failedPaths);
+            bool reachable = Discovery.fetchApps(out apps, failedPaths);
 
             bool scheduleAgain = false;
             GLib.MainContext.default().invoke(() => {
-                applyApps((owned) apps, failedPaths, reachable);
+                Discovery.applyApps((owned) apps, failedPaths, reachable);
                 Application.getState().changed();
 
                 refreshMutex.lock();
@@ -208,7 +208,7 @@ namespace Logic {
                 refreshMutex.unlock();
 
                 if (scheduleAgain) {
-                    discoverApps();
+                    Discovery.discoverApps();
                 }
                 return false;
             });

@@ -35,7 +35,7 @@ namespace Logic {
                 while ((info = enumerator.next_file(null)) != null) {
                     var child = file.get_child(info.get_name());
                     if (info.get_file_type() == GLib.FileType.DIRECTORY) {
-                        deleteRecursively(child);
+                        ShortcutLegacy.deleteRecursively(child);
                     } else {
                         try {
                             child.delete(null);
@@ -66,12 +66,12 @@ namespace Logic {
             };
             foreach (var dirPath in dirs) {
                 foreach (var prefix in prefixes) {
-                    cleanLegacyDesktopFile(dirPath, prefix, segment);
+                    ShortcutLegacy.cleanLegacyDesktopFile(dirPath, prefix, segment);
                 }
             }
             foreach (var baseDir in ShortcutProfiles.profileBases()) {
                 foreach (var prefix in prefixes) {
-                    cleanLegacyProfileDir(baseDir, prefix, segment);
+                    ShortcutLegacy.cleanLegacyProfileDir(baseDir, prefix, segment);
                 }
             }
         }
@@ -97,7 +97,7 @@ namespace Logic {
         private static void cleanLegacyProfileDir (string baseDir, string prefix, string segment) {
             var profile = GLib.File.new_for_path(baseDir + "/" + prefix + "composedeck_" + segment);
             if (profile.query_exists()) {
-                deleteRecursively(profile);
+                ShortcutLegacy.deleteRecursively(profile);
             }
         }
 
@@ -114,8 +114,8 @@ namespace Logic {
                 "org.gnome.Epiphany.WebApp_composedeck_",
                 "org.gnome.Ephemeral.WebApp_composedeck_"
             };
-            cleanLegacyDesktopEntries(dirs, prefixes);
-            cleanLegacyProfileDirs(prefixes);
+            ShortcutLegacy.cleanLegacyDesktopEntries(dirs, prefixes);
+            ShortcutLegacy.cleanLegacyProfileDirs(prefixes);
         }
 
         /*
@@ -140,7 +140,7 @@ namespace Logic {
                     var handle = GLib.Dir.open(dirPath);
                     string? entry;
                     while ((entry = handle.read_name()) != null) {
-                        if (!matchesLegacyPrefix(entry, prefixes)) {
+                        if (!ShortcutLegacy.matchesLegacyPrefix(entry, prefixes)) {
                             continue;
                         }
                         try {
@@ -165,8 +165,8 @@ namespace Logic {
                     var handle = GLib.Dir.open(baseDir);
                     string? entry;
                     while ((entry = handle.read_name()) != null) {
-                        if (matchesLegacyPrefix(entry, prefixes)) {
-                            deleteRecursively(GLib.File.new_for_path(baseDir + "/" + entry));
+                        if (ShortcutLegacy.matchesLegacyPrefix(entry, prefixes)) {
+                            ShortcutLegacy.deleteRecursively(GLib.File.new_for_path(baseDir + "/" + entry));
                         }
                     }
                 } catch (GLib.Error e) {

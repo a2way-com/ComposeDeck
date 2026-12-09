@@ -9,13 +9,13 @@ namespace Logic {
         private const string SETTINGS_DIR = ".ComposeDeck";
         private const string SETTINGS_FILE = "settings.jsonc";
 
-        private static string settings_path () {
+        private static string settingsPath () {
             string home = GLib.Environment.get_home_dir();
             return home + "/" + SETTINGS_DIR + "/" + SETTINGS_FILE;
         }
 
         private static void ensureSettingsDir () {
-            string dir = GLib.Path.get_dirname(settings_path());
+            string dir = GLib.Path.get_dirname(SettingsStore.settingsPath());
             if (GLib.File.new_for_path(dir).query_exists()) {
                 return;
             }
@@ -27,24 +27,24 @@ namespace Logic {
         }
 
         public static void load (State state) {
-            var file = GLib.File.new_for_path(settings_path());
+            var file = GLib.File.new_for_path(SettingsStore.settingsPath());
             if (!file.query_exists()) {
                 return;
             }
-            string? contents = FileUtil.readText(settings_path());
+            string? contents = FileUtil.readText(SettingsStore.settingsPath());
             if (contents == null) {
                 return;
             }
             try {
-                var obj = parseSettingsObject(contents);
+                var obj = SettingsStore.parseSettingsObject(contents);
                 if (obj == null) {
                     return;
                 }
-                readPathSettings(state, obj);
-                readRefreshSettings(state, obj);
-                readWindowSettings(state, obj);
-                readEngineSettings(state, obj);
-                readPinnedApps(state, obj);
+                SettingsStore.readPathSettings(state, obj);
+                SettingsStore.readRefreshSettings(state, obj);
+                SettingsStore.readWindowSettings(state, obj);
+                SettingsStore.readEngineSettings(state, obj);
+                SettingsStore.readPinnedApps(state, obj);
             } catch (GLib.Error e) {
                 GLib.warning("Ignoring malformed settings: %s".printf(e.message));
             }
@@ -55,7 +55,7 @@ namespace Logic {
          * when the document has no object at the top.
          */
         private static Json.Object? parseSettingsObject (string contents) throws GLib.Error {
-            string text = stripJsoncComments(contents);
+            string text = SettingsStore.stripJsoncComments(contents);
             var parser = new Json.Parser();
             parser.load_from_data(text, -1);
             var root = parser.get_root();
@@ -97,7 +97,7 @@ namespace Logic {
          */
         private static void readPathSettings (State state, Json.Object obj) {
             if (obj.has_member("appsDir")) {
-                state.appsDir = normalizeAppsDir(obj.get_string_member("appsDir"));
+                state.appsDir = SettingsStore.normalizeAppsDir(obj.get_string_member("appsDir"));
             }
             if (obj.has_member("webAppBrowser")) {
                 state.webAppBrowser = obj.get_string_member("webAppBrowser");
@@ -139,7 +139,7 @@ namespace Logic {
          * trailing slashes so the stored path always scans.
          */
         public static void updateAppsDir (State state, string raw) {
-            state.appsDir = normalizeAppsDir(raw);
+            state.appsDir = SettingsStore.normalizeAppsDir(raw);
         }
 
         /*
@@ -203,16 +203,16 @@ namespace Logic {
         }
 
         public static void save (State state) {
-            ensureSettingsDir();
+            SettingsStore.ensureSettingsDir();
             var builder = new Json.Builder();
             builder.begin_object();
             builder.set_member_name("appsDir");
             builder.add_string_value(state.appsDir);
-            writeDisplaySettings(state, builder);
-            writeEngineSettings(state, builder);
-            writePinnedApps(state, builder);
+            SettingsStore.writeDisplaySettings(state, builder);
+            SettingsStore.writeEngineSettings(state, builder);
+            SettingsStore.writePinnedApps(state, builder);
             builder.end_object();
-            writeSettingsJson(builder);
+            SettingsStore.writeSettingsJson(builder);
         }
 
         /*
@@ -267,7 +267,7 @@ namespace Logic {
             size_t len;
             string json = generator.to_data(out len);
             string? error;
-            if (!FileUtil.writeText(settings_path(), json, out error)) {
+            if (!FileUtil.writeText(SettingsStore.settingsPath(), json, out error)) {
                 GLib.warning("Could not save settings: %s".printf(error ?? "unknown error"));
             }
         }

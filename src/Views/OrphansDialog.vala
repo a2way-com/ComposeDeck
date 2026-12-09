@@ -1,6 +1,3 @@
-using Gtk;
-using Adw;
-using GLib;
 
 namespace Views {
     /*
@@ -12,13 +9,13 @@ namespace Views {
     [CCode (cname = "OrphansDialog")]
     public class OrphansDialog : Adw.AlertDialog {
         public OrphansDialog (string names) {
-            this.set_body ("These containers are not declared in the compose file: %s".printf (names));
+            this.set_body("These containers are not declared in the compose file: %s".printf(names));
 
-            this.add_response ("cancel", "Cancel");
-            this.add_response ("remove", "Remove");
-            this.set_response_appearance ("remove", Adw.ResponseAppearance.DESTRUCTIVE);
-            this.set_default_response ("cancel");
-            this.set_close_response ("cancel");
+            this.add_response("cancel", "Cancel");
+            this.add_response("remove", "Remove");
+            this.set_response_appearance("remove", Adw.ResponseAppearance.DESTRUCTIVE);
+            this.set_default_response("cancel");
+            this.set_close_response("cancel");
         }
     }
 }

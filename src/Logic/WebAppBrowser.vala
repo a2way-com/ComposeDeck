@@ -1,11 +1,10 @@
-using GLib;
 
 namespace Logic {
     /*
      * WebAppBrowser — a host browser that can open a URL in app mode.
      */
     public class WebAppBrowser {
-        private static GLib.List<WebAppBrowser> cachedBrowsers = new GLib.List<WebAppBrowser> ();
+        private static GLib.List<WebAppBrowser> cachedBrowsers = new GLib.List<WebAppBrowser>();
         private static bool hasProbe = false;
 
         public string id { get; private set; }
@@ -26,16 +25,18 @@ namespace Logic {
         }
 
         public string buildExec (string url, string desktopId = "") {
-            string safe = url.replace ("\"", "%22").replace ("\n", "");
+            string safe = url.replace("\"", "%22").replace("\n", "");
             if (this.profileMode) {
-                if (desktopId == "") return "";
-                string safeId = desktopId.replace ("\"", "%22").replace ("\n", "");
-                return "%s --application-mode=%s.desktop \"%s\"".printf (this.execPrefix, safeId, safe);
+                if (desktopId == "") {
+                    return "";
+                }
+                string safeId = desktopId.replace("\"", "%22").replace("\n", "");
+                return "%s --application-mode=%s.desktop \"%s\"".printf(this.execPrefix, safeId, safe);
             }
             if (this.equalsFlag) {
-                return "%s --app=\"%s\"".printf (this.execPrefix, safe);
+                return "%s --app=\"%s\"".printf(this.execPrefix, safe);
             }
-            return "%s --application-mode \"%s\"".printf (this.execPrefix, safe);
+            return "%s --application-mode \"%s\"".printf(this.execPrefix, safe);
         }
 
         /*
@@ -44,29 +45,35 @@ namespace Logic {
          */
         public static void invalidateDetection () {
             hasProbe = false;
-            cachedBrowsers = new GLib.List<WebAppBrowser> ();
+            cachedBrowsers = new GLib.List<WebAppBrowser>();
         }
 
         public static GLib.List<WebAppBrowser> detect () {
-            var result = new GLib.List<WebAppBrowser> ();
+            var result = new GLib.List<WebAppBrowser>();
 
             if (!hasProbe) {
-                string probe = probeHost ();
+                string probe = probeHost();
                 hasProbe = true;
-                var seenNames = new GLib.HashTable<string, bool> (str_hash, str_equal);
-                foreach (var rawLine in probe.split ("\n")) {
-                    string line = rawLine.strip ();
-                    if (line == "") continue;
-                    var browser = fromDetection (line);
-                    if (browser == null) continue;
-                    if (seenNames.contains (browser.name)) continue;
-                    seenNames.insert (browser.name, true);
-                    cachedBrowsers.append (browser);
+                var seenNames = new GLib.HashTable<string, bool>(GLib.str_hash, GLib.str_equal);
+                foreach (var rawLine in probe.split("\n")) {
+                    string line = rawLine.strip();
+                    if (line == "") {
+                        continue;
+                    }
+                    var browser = fromDetection(line);
+                    if (browser == null) {
+                        continue;
+                    }
+                    if (seenNames.contains(browser.name)) {
+                        continue;
+                    }
+                    seenNames.insert(browser.name, true);
+                    cachedBrowsers.append(browser);
                 }
             }
 
             foreach (var browser in cachedBrowsers) {
-                result.append (browser);
+                result.append(browser);
             }
             return result;
         }
@@ -83,14 +90,14 @@ namespace Logic {
             string[] argv = { "flatpak-spawn", "--host", "timeout", "5", "sh", "-c", script };
 
             try {
-                var process = new GLib.Subprocess.newv (
+                var process = new GLib.Subprocess.newv(
                     argv,
                     GLib.SubprocessFlags.STDOUT_PIPE | GLib.SubprocessFlags.STDERR_SILENCE);
                 string? output = null;
                 string? err = null;
-                process.communicate_utf8 (null, null, out output, out err);
+                process.communicate_utf8(null, null, out output, out err);
                 return output != null ? output : "";
-            } catch (Error e) {
+            } catch (GLib.Error e) {
                 return "";
             }
         }
@@ -98,31 +105,33 @@ namespace Logic {
         private static GLib.HashTable<string, WebAppBrowser>? browserTable = null;
 
         private static GLib.HashTable<string, WebAppBrowser> detectionTable () {
-            if (browserTable != null) return browserTable;
-            var table = new GLib.HashTable<string, WebAppBrowser> (str_hash, str_equal);
-            table.insert ("bin:chromium", new WebAppBrowser ("bin:chromium", "Chromium", "chromium", true));
-            table.insert ("bin:chromium-browser", new WebAppBrowser ("bin:chromium-browser", "Chromium", "chromium-browser", true));
-            table.insert ("bin:google-chrome", new WebAppBrowser ("bin:google-chrome", "Google Chrome", "google-chrome", true));
-            table.insert ("bin:google-chrome-stable", new WebAppBrowser ("bin:google-chrome-stable", "Google Chrome", "google-chrome-stable", true));
-            table.insert ("bin:brave-browser", new WebAppBrowser ("bin:brave-browser", "Brave", "brave-browser", true));
-            table.insert ("bin:microsoft-edge", new WebAppBrowser ("bin:microsoft-edge", "Microsoft Edge", "microsoft-edge", true));
-            table.insert ("bin:microsoft-edge-stable", new WebAppBrowser ("bin:microsoft-edge-stable", "Microsoft Edge", "microsoft-edge-stable", true));
-            table.insert ("bin:vivaldi", new WebAppBrowser ("bin:vivaldi", "Vivaldi", "vivaldi", true));
-            table.insert ("bin:vivaldi-stable", new WebAppBrowser ("bin:vivaldi-stable", "Vivaldi", "vivaldi-stable", true));
-            table.insert ("flatpak:org.chromium.Chromium", new WebAppBrowser ("flatpak:org.chromium.Chromium", "Chromium (Flatpak)", "flatpak run org.chromium.Chromium", true));
-            table.insert ("flatpak:com.google.Chrome", new WebAppBrowser ("flatpak:com.google.Chrome", "Google Chrome (Flatpak)", "flatpak run com.google.Chrome", true));
-            table.insert ("flatpak:com.brave.Browser", new WebAppBrowser ("flatpak:com.brave.Browser", "Brave (Flatpak)", "flatpak run com.brave.Browser", true));
-            table.insert ("flatpak:com.microsoft.Edge", new WebAppBrowser ("flatpak:com.microsoft.Edge", "Microsoft Edge (Flatpak)", "flatpak run com.microsoft.Edge", true));
-            table.insert ("flatpak:com.vivaldi.Vivaldi", new WebAppBrowser ("flatpak:com.vivaldi.Vivaldi", "Vivaldi (Flatpak)", "flatpak run com.vivaldi.Vivaldi", true));
-            table.insert ("bin:epiphany", new WebAppBrowser ("bin:epiphany", "GNOME Web", "epiphany", false, true, "org.gnome.Epiphany.WebApp_"));
-            table.insert ("flatpak:org.gnome.Epiphany", new WebAppBrowser ("flatpak:org.gnome.Epiphany", "GNOME Web (Flatpak)", "flatpak run org.gnome.Epiphany", false, true, "org.gnome.Epiphany.WebApp_"));
-            table.insert ("flatpak:org.gnome.Ephemeral", new WebAppBrowser ("flatpak:org.gnome.Ephemeral", "GNOME Web (Flatpak)", "flatpak run org.gnome.Ephemeral", false, true, "org.gnome.Ephemeral.WebApp_"));
+            if (browserTable != null) {
+                return browserTable;
+            }
+            var table = new GLib.HashTable<string, WebAppBrowser>(GLib.str_hash, GLib.str_equal);
+            table.insert("bin:chromium", new WebAppBrowser("bin:chromium", "Chromium", "chromium", true));
+            table.insert("bin:chromium-browser", new WebAppBrowser("bin:chromium-browser", "Chromium", "chromium-browser", true));
+            table.insert("bin:google-chrome", new WebAppBrowser("bin:google-chrome", "Google Chrome", "google-chrome", true));
+            table.insert("bin:google-chrome-stable", new WebAppBrowser("bin:google-chrome-stable", "Google Chrome", "google-chrome-stable", true));
+            table.insert("bin:brave-browser", new WebAppBrowser("bin:brave-browser", "Brave", "brave-browser", true));
+            table.insert("bin:microsoft-edge", new WebAppBrowser("bin:microsoft-edge", "Microsoft Edge", "microsoft-edge", true));
+            table.insert("bin:microsoft-edge-stable", new WebAppBrowser("bin:microsoft-edge-stable", "Microsoft Edge", "microsoft-edge-stable", true));
+            table.insert("bin:vivaldi", new WebAppBrowser("bin:vivaldi", "Vivaldi", "vivaldi", true));
+            table.insert("bin:vivaldi-stable", new WebAppBrowser("bin:vivaldi-stable", "Vivaldi", "vivaldi-stable", true));
+            table.insert("flatpak:org.chromium.Chromium", new WebAppBrowser("flatpak:org.chromium.Chromium", "Chromium (Flatpak)", "flatpak run org.chromium.Chromium", true));
+            table.insert("flatpak:com.google.Chrome", new WebAppBrowser("flatpak:com.google.Chrome", "Google Chrome (Flatpak)", "flatpak run com.google.Chrome", true));
+            table.insert("flatpak:com.brave.Browser", new WebAppBrowser("flatpak:com.brave.Browser", "Brave (Flatpak)", "flatpak run com.brave.Browser", true));
+            table.insert("flatpak:com.microsoft.Edge", new WebAppBrowser("flatpak:com.microsoft.Edge", "Microsoft Edge (Flatpak)", "flatpak run com.microsoft.Edge", true));
+            table.insert("flatpak:com.vivaldi.Vivaldi", new WebAppBrowser("flatpak:com.vivaldi.Vivaldi", "Vivaldi (Flatpak)", "flatpak run com.vivaldi.Vivaldi", true));
+            table.insert("bin:epiphany", new WebAppBrowser("bin:epiphany", "GNOME Web", "epiphany", false, true, "org.gnome.Epiphany.WebApp_"));
+            table.insert("flatpak:org.gnome.Epiphany", new WebAppBrowser("flatpak:org.gnome.Epiphany", "GNOME Web (Flatpak)", "flatpak run org.gnome.Epiphany", false, true, "org.gnome.Epiphany.WebApp_"));
+            table.insert("flatpak:org.gnome.Ephemeral", new WebAppBrowser("flatpak:org.gnome.Ephemeral", "GNOME Web (Flatpak)", "flatpak run org.gnome.Ephemeral", false, true, "org.gnome.Ephemeral.WebApp_"));
             browserTable = table;
             return table;
         }
 
         private static WebAppBrowser? fromDetection (string line) {
-            return detectionTable ().lookup (line);
+            return detectionTable().lookup(line);
         }
 
         /*
@@ -132,14 +141,18 @@ namespace Logic {
          */
         public static WebAppBrowser? resolve (string preferredId) {
             if (preferredId != "") {
-                // Trust the stored ID without probing the host; Settings is
-                // the place where the installed-browser list is refreshed.
-                return fromDetection (preferredId);
+                /*
+                 * Trust the stored ID without probing the host; Settings is
+                 * the place where the installed-browser list is refreshed.
+                 */
+                return fromDetection(preferredId);
             }
 
-            var browsers = detect ();
-            if (browsers.length () == 0) return null;
-            return browsers.nth_data (0);
+            var browsers = detect();
+            if (browsers.length() == 0) {
+                return null;
+            }
+            return browsers.nth_data(0);
         }
     }
 }

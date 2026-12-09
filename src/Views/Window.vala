@@ -1,8 +1,3 @@
-using Gtk;
-using Adw;
-using GLib;
-using Gdk;
-using Logic;
 
 namespace Views {
     /*
@@ -35,16 +30,16 @@ namespace Views {
         public Window (Adw.Application app) {
             this.set_application(app);
             this.state = Logic.Application.getState();
-            this.set_default_size (this.state.windowWidth, this.state.windowHeight);
+            this.set_default_size(this.state.windowWidth, this.state.windowHeight);
 
-            this.close_request.connect (() => {
-                if (!this.is_maximized ()) {
-                    int width = this.get_width ();
-                    int height = this.get_height ();
+            this.close_request.connect(() => {
+                if (!this.is_maximized()) {
+                    int width = this.get_width();
+                    int height = this.get_height();
                     if (width > 0 && height > 0) {
                         this.state.windowWidth = width;
                         this.state.windowHeight = height;
-                        this.state.saveSettings ();
+                        this.state.saveSettings();
                     }
                 }
                 return false;
@@ -53,9 +48,9 @@ namespace Views {
             // Style overview cards: background without hover highlight.
             var css = new Gtk.CssProvider();
             css.load_from_resource("/com/a2way/ComposeDeck/style.css");
-            var display = Gdk.Display.get_default ();
+            var display = Gdk.Display.get_default();
             if (display != null) {
-                Window.add_provider_for_display (
+                Window.add_provider_for_display(
                     display,
                     css,
                     Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 100
@@ -71,20 +66,20 @@ namespace Views {
 
             this.state.changed.connect(this.onStateChanged);
 
-            var shortcuts = new Gtk.EventControllerKey ();
-            shortcuts.key_pressed.connect ((keyval, keycode, mods) => {
+            var shortcuts = new Gtk.EventControllerKey();
+            shortcuts.key_pressed.connect((keyval, keycode, mods) => {
                 bool ctrl = (mods & Gdk.ModifierType.CONTROL_MASK) != 0;
                 if (keyval == Gdk.Key.F5 || (ctrl && (keyval == Gdk.Key.r || keyval == Gdk.Key.R))) {
-                    Logic.ComposeDeck.discoverApps ();
+                    Logic.ComposeDeck.discoverApps();
                     return true;
                 }
                 if (ctrl && (keyval == Gdk.Key.f || keyval == Gdk.Key.F)) {
-                    this.sidebar.search.grab_focus ();
+                    this.sidebar.search.grab_focus();
                     return true;
                 }
                 return false;
             });
-            ((Gtk.Widget) this).add_controller (shortcuts);
+            ((Gtk.Widget) this).add_controller(shortcuts);
         }
 
         /*
@@ -92,15 +87,17 @@ namespace Views {
          * which page is showing.
          */
         private void onStateChanged () {
-            if (this.state.actionInProgress) return;
+            if (this.state.actionInProgress) {
+                return;
+            }
 
             string? error = this.state.consumeActionError();
             if (error != null) {
-                this.toastOverlay.add_toast (new Adw.Toast (error));
+                this.toastOverlay.add_toast(new Adw.Toast(error));
             } else {
-                string? success = this.state.consumeActionSuccess ();
+                string? success = this.state.consumeActionSuccess();
                 if (success != null) {
-                    this.toastOverlay.add_toast (new Adw.Toast (success));
+                    this.toastOverlay.add_toast(new Adw.Toast(success));
                 }
             }
         }

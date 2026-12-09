@@ -1,7 +1,3 @@
-using Gtk;
-using Adw;
-using GLib;
-using Logic;
 
 namespace Views {
     /*
@@ -25,7 +21,7 @@ namespace Views {
         private Gtk.Window? dialogParent;
 
         public static bool exists (string appName, uint port) {
-            return GLib.File.new_for_path (Logic.ShortcutStore.shortcutPathFor (appName, port)).query_exists ();
+            return GLib.File.new_for_path(Logic.ShortcutStore.shortcutPathFor(appName, port)).query_exists();
         }
 
         public ShortcutEditor (string appName, uint port, Gtk.Window? parentWindow = null, string suggestedName = "", string suggestedUrl = "", string suggestedIcon = "", bool suggestedOwnBrowser = false) {
@@ -44,7 +40,7 @@ namespace Views {
             bool exists = ShortcutEditor.exists(this.appName, this.port);
 
             if (exists) {
-                this.loadExistingValues (ref name, ref url, ref icon, ref ownBrowser);
+                this.loadExistingValues(ref name, ref url, ref icon, ref ownBrowser);
             }
 
             string resetName = defaultName;
@@ -52,7 +48,7 @@ namespace Views {
             string resetIcon = defaultIcon;
             bool resetOwnBrowser = false;
             if (!exists && (suggestedName != "" || suggestedUrl != "" || suggestedIcon != "" || suggestedOwnBrowser)) {
-                this.applySuggestedValues (suggestedName, suggestedUrl, suggestedIcon, suggestedOwnBrowser, ref name, ref url, ref icon, ref ownBrowser);
+                this.applySuggestedValues(suggestedName, suggestedUrl, suggestedIcon, suggestedOwnBrowser, ref name, ref url, ref icon, ref ownBrowser);
                 resetName = name;
                 resetUrl = url;
                 resetIcon = icon;
@@ -93,7 +89,7 @@ namespace Views {
         }
 
         private string portShortcutPath () {
-            return Logic.ShortcutStore.shortcutPathFor (this.appName, this.port);
+            return Logic.ShortcutStore.shortcutPathFor(this.appName, this.port);
         }
 
         /*
@@ -101,18 +97,22 @@ namespace Views {
          * .desktop file. Missing values keep their defaults.
          */
         private void loadExistingValues (ref string name, ref string url, ref string icon, ref bool ownBrowser) {
-            string? rawText = Logic.FileUtil.readText (this.portShortcutPath ());
-            if (rawText == null) return;
-            foreach (var line in rawText.split ("\n")) {
-                if (line.has_prefix ("Name=")) {
-                    name = line.substring (5).strip ();
-                } else if (line.has_prefix ("Icon=")) {
-                    icon = line.substring (5).strip ();
-                } else if (line.has_prefix ("Exec=")) {
-                    url = Logic.ShortcutStore.extractExecUrl (line);
-                } else if (line.has_prefix ("X-ComposeDeck-OpenInOwnBrowser=")) {
-                    int eq = line.index_of ("=");
-                    if (eq >= 0) ownBrowser = line.substring (eq + 1).strip () == "true";
+            string? rawText = Logic.FileUtil.readText(this.portShortcutPath());
+            if (rawText == null) {
+                return;
+            }
+            foreach (var line in rawText.split("\n")) {
+                if (line.has_prefix("Name=")) {
+                    name = line.substring(5).strip();
+                } else if (line.has_prefix("Icon=")) {
+                    icon = line.substring(5).strip();
+                } else if (line.has_prefix("Exec=")) {
+                    url = Logic.ShortcutStore.extractExecUrl(line);
+                } else if (line.has_prefix("X-ComposeDeck-OpenInOwnBrowser=")) {
+                    int eq = line.index_of("=");
+                    if (eq >= 0) {
+                        ownBrowser = line.substring(eq + 1).strip() == "true";
+                    }
                 }
             }
         }
@@ -124,12 +124,16 @@ namespace Views {
         private void applySuggestedValues (string suggestedName, string suggestedUrl, string suggestedIcon, bool suggestedOwnBrowser, ref string name, ref string url, ref string icon, ref bool ownBrowser) {
             if (suggestedName != "") {
                 name = suggestedName;
-                if (Logic.ShortcutStore.shortcutNameUsed (name, this.portShortcutPath ())) {
-                    name = "%s — %s".printf (name, this.appName);
+                if (Logic.ShortcutStore.shortcutNameUsed(name, this.portShortcutPath())) {
+                    name = "%s — %s".printf(name, this.appName);
                 }
             }
-            if (suggestedUrl != "") url = suggestedUrl;
-            if (suggestedIcon != "") icon = suggestedIcon;
+            if (suggestedUrl != "") {
+                url = suggestedUrl;
+            }
+            if (suggestedIcon != "") {
+                icon = suggestedIcon;
+            }
             ownBrowser = suggestedOwnBrowser;
         }
 
@@ -163,9 +167,11 @@ namespace Views {
                     var file = dialog.open.end(result);
                     if (file != null) {
                         string? path = file.get_path();
-                        if (path != null) this.iconEntry.set_text(path);
+                        if (path != null) {
+                            this.iconEntry.set_text(path);
+                        }
                     }
-                } catch (Error e) {
+                } catch (GLib.Error e) {
                     // Cancelled.
                 }
             });
@@ -189,29 +195,31 @@ namespace Views {
         }
 
         private void savePortShortcut (string name, string url, string icon, bool ownBrowser) {
-            var state = Logic.Application.getState ();
+            var state = Logic.Application.getState();
             string? errorMessage;
-            if (!Logic.ShortcutStore.savePortShortcut (this.appName, this.port, name, url, icon, ownBrowser, out errorMessage)) {
+            if (!Logic.ShortcutStore.savePortShortcut(this.appName, this.port, name, url, icon, ownBrowser, out errorMessage)) {
                 state.actionError = errorMessage;
-                state.changed ();
+                state.changed();
                 return;
             }
             state.actionSuccess = "Shortcut saved.";
-            state.changed ();
+            state.changed();
         }
 
         private void removePortShortcut () {
-            var state = Logic.Application.getState ();
+            var state = Logic.Application.getState();
             string? errorMessage;
-            bool? removed = Logic.ShortcutStore.removePortShortcut (this.appName, this.port, out errorMessage);
-            if (removed == null) return;
+            bool? removed = Logic.ShortcutStore.removePortShortcut(this.appName, this.port, out errorMessage);
+            if (removed == null) {
+                return;
+            }
             if (removed == false) {
                 state.actionError = errorMessage;
-                state.changed ();
+                state.changed();
                 return;
             }
             state.actionSuccess = "Shortcut removed.";
-            state.changed ();
+            state.changed();
         }
     }
 }

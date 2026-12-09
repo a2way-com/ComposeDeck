@@ -1,4 +1,3 @@
-using Gtk;
 
 namespace Views {
     /*

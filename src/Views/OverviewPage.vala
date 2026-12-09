@@ -1,7 +1,3 @@
-using Gtk;
-using Adw;
-using GLib;
-using Gdk;
 using Logic;
 
 namespace Views {
@@ -40,38 +36,40 @@ namespace Views {
         [GtkChild] private unowned Gtk.Button progressDismissButton;
 
         private Logic.State state;
-        private List<Views.OverviewCard> cards = new List<Views.OverviewCard> ();
+        private GLib.List<Views.OverviewCard> cards = new GLib.List<Views.OverviewCard>();
         private string activeFilter = "all";
-        private Views.ProgressLogHelper progressLog = new Views.ProgressLogHelper ();
+        private Views.ProgressLogHelper progressLog = new Views.ProgressLogHelper();
 
         public OverviewPage () {
             this.state = Logic.Application.getState();
             this.state.changed.connect(this.render);
             this.state.action_log_changed.connect(this.renderProgressLog);
-            this.progressLog.bindScroll (this.progressScroll);
+            this.progressLog.bindScroll(this.progressScroll);
             this.startAllButton.clicked.connect(this.onStartAllClicked);
             this.stopAllButton.clicked.connect(this.onStopAllClicked);
             this.restartAllButton.clicked.connect(this.onRestartAllClicked);
-            this.setupStopAllActions ();
+            this.setupStopAllActions();
             this.progressCopyButton.clicked.connect(this.onProgressCopyClicked);
             this.progressDismissButton.clicked.connect(this.onProgressDismissClicked);
-            this.engineBanner.button_clicked.connect(() => Logic.ComposeDeck.discoverApps ());
-            this.refreshButton.clicked.connect(() => Logic.ComposeDeck.discoverApps ());
-            this.allFilter.toggled.connect(() => this.setFilter ("all", this.allFilter.get_active ()));
-            this.runningFilter.toggled.connect(() => this.setFilter ("running", this.runningFilter.get_active ()));
-            this.partialFilter.toggled.connect(() => this.setFilter ("partial", this.partialFilter.get_active ()));
-            this.stoppedFilter.toggled.connect(() => this.setFilter ("stopped", this.stoppedFilter.get_active ()));
-            this.pinnedFilter.toggled.connect(() => this.setFilter ("pinned", this.pinnedFilter.get_active ()));
+            this.engineBanner.button_clicked.connect(() => Logic.ComposeDeck.discoverApps());
+            this.refreshButton.clicked.connect(() => Logic.ComposeDeck.discoverApps());
+            this.allFilter.toggled.connect(() => this.setFilter("all", this.allFilter.get_active()));
+            this.runningFilter.toggled.connect(() => this.setFilter("running", this.runningFilter.get_active()));
+            this.partialFilter.toggled.connect(() => this.setFilter("partial", this.partialFilter.get_active()));
+            this.stoppedFilter.toggled.connect(() => this.setFilter("stopped", this.stoppedFilter.get_active()));
+            this.pinnedFilter.toggled.connect(() => this.setFilter("pinned", this.pinnedFilter.get_active()));
 
-            var nav = new Gtk.EventControllerKey ();
-            nav.key_pressed.connect (this.onKeyPressed);
-            this.add_controller (nav);
+            var nav = new Gtk.EventControllerKey();
+            nav.key_pressed.connect(this.onKeyPressed);
+            this.add_controller(nav);
 
             this.render();
         }
 
         private bool onKeyPressed (uint keyval, uint keycode, Gdk.ModifierType mods) {
-            if (this.cards.length() == 0) return false;
+            if (this.cards.length() == 0) {
+                return false;
+            }
             int idx = -1;
             int i = 0;
             foreach (var card in this.cards) {
@@ -81,9 +79,11 @@ namespace Views {
                 }
                 i++;
             }
-            if (idx < 0) return false;
+            if (idx < 0) {
+                return false;
+            }
 
-            int columns = this.estimateColumns ();
+            int columns = this.estimateColumns();
             int next = idx;
             switch (keyval) {
                 case Gdk.Key.Left:
@@ -101,8 +101,10 @@ namespace Views {
                 default:
                     return false;
             }
-            if (next < 0 || next >= (int) this.cards.length()) return false;
-            this.cards.nth_data (next).grab_focus ();
+            if (next < 0 || next >= (int) this.cards.length()) {
+                return false;
+            }
+            this.cards.nth_data(next).grab_focus();
             return true;
         }
 
@@ -110,38 +112,46 @@ namespace Views {
         private const int CARD_GAP = 16;
 
         private int estimateColumns () {
-            int count = (int) this.cards.length ();
-            if (count == 0) return 1;
-            int width = this.flowBox.get_width ();
+            int count = (int) this.cards.length();
+            if (count == 0) {
+                return 1;
+            }
+            int width = this.flowBox.get_width();
             int columns = width / (CARD_WIDTH + CARD_GAP);
-            if (columns < 1) columns = 1;
-            if (columns > count) columns = count;
+            if (columns < 1) {
+                columns = 1;
+            }
+            if (columns > count) {
+                columns = count;
+            }
             return columns;
         }
 
         private void setFilter (string filter, bool active) {
-            if (!active) return;
+            if (!active) {
+                return;
+            }
             this.activeFilter = filter;
-            this.rebuildCards ();
+            this.rebuildCards();
         }
 
         private void render () {
-            this.engineBanner.set_revealed (!this.state.engineReachable);
+            this.engineBanner.set_revealed(!this.state.engineReachable);
             bool hasPinned = this.state.pinnedApps.length() > 0;
-            this.pinnedFilter.set_visible (hasPinned);
+            this.pinnedFilter.set_visible(hasPinned);
             if (!hasPinned && this.activeFilter == "pinned") {
-                this.allFilter.set_active (true);
+                this.allFilter.set_active(true);
             }
-            this.updateFreshness ();
+            this.updateFreshness();
             this.updateStats();
             this.updateBulkButtons();
-            this.renderProgress ();
+            this.renderProgress();
             this.rebuildCards();
             this.set_visible(this.state.selectedApp == null);
         }
 
         private void updateFreshness () {
-            this.updatedLabel.set_text (Logic.AppStatus.freshnessLabel (this.state.lastUpdated));
+            this.updatedLabel.set_text(Logic.AppStatus.freshnessLabel(this.state.lastUpdated));
         }
 
         private void updateStats () {
@@ -151,7 +161,7 @@ namespace Views {
             int partialCount = 0;
             foreach (var app in this.state.apps) {
                 total++;
-                int rank = Logic.AppStatus.rankForCounts (app.serviceCount, app.runningCount);
+                int rank = Logic.AppStatus.rankForCounts(app.serviceCount, app.runningCount);
                 if (rank == 0) {
                     runningCount++;
                 } else if (rank == 1) {
@@ -161,17 +171,21 @@ namespace Views {
                 }
             }
             this.totalValue.set_text(total.to_string());
-            this.runningValue.set_markup("<span foreground='%s'><b>%d</b></span>".printf (Logic.AppStatus.RUNNING, runningCount));
-            this.stoppedValue.set_markup("<span foreground='%s'><b>%d</b></span>".printf (Logic.AppStatus.STOPPED, stoppedCount));
-            this.partialValue.set_markup("<span foreground='%s'><b>%d</b></span>".printf (Logic.AppStatus.PARTIAL, partialCount));
+            this.runningValue.set_markup("<span foreground='%s'><b>%d</b></span>".printf(Logic.AppStatus.RUNNING, runningCount));
+            this.stoppedValue.set_markup("<span foreground='%s'><b>%d</b></span>".printf(Logic.AppStatus.STOPPED, stoppedCount));
+            this.partialValue.set_markup("<span foreground='%s'><b>%d</b></span>".printf(Logic.AppStatus.PARTIAL, partialCount));
         }
 
         private void updateBulkButtons () {
             bool hasStopped = false;
             bool hasContainers = false;
             foreach (var app in this.state.apps) {
-                if (app.serviceCount > 0 && app.runningCount < app.serviceCount) hasStopped = true;
-                if (!hasContainers && app.hasContainers) hasContainers = true;
+                if (app.serviceCount > 0 && app.runningCount < app.serviceCount) {
+                    hasStopped = true;
+                }
+                if (!hasContainers && app.hasContainers) {
+                    hasContainers = true;
+                }
             }
             bool reachable = this.state.engineReachable;
             this.startAllButton.set_visible(!this.state.actionInProgress && reachable && hasStopped);
@@ -182,109 +196,127 @@ namespace Views {
 
         private void renderProgress () {
             bool hasLog = this.state.actionLog != "" || this.state.actionInProgress;
-            this.progressBox.set_visible (hasLog);
-            if (!hasLog) return;
-            this.renderProgressLog ();
+            this.progressBox.set_visible(hasLog);
+            if (!hasLog) {
+                return;
+            }
+            this.renderProgressLog();
         }
 
         private void renderProgressLog () {
-            if (this.state.actionLog == "" && !this.state.actionInProgress) return;
+            if (this.state.actionLog == "" && !this.state.actionInProgress) {
+                return;
+            }
             string title = this.state.actionTitle != ""
                 ? this.state.actionTitle
                 : "Working…";
             string stateWord = this.state.actionInProgress ? "live" : "finished";
             int lines = this.state.actionLog != ""
-                ? this.state.actionLog.split ("\n").length
+                ? this.state.actionLog.split("\n").length
                 : 0;
             if (lines > 0) {
-                this.progressTitle.set_text ("%s — %d line%s (%s)".printf (
+                this.progressTitle.set_text("%s — %d line%s (%s)".printf(
                     title, lines, lines == 1 ? "" : "s", stateWord));
             } else {
-                this.progressTitle.set_text (title);
+                this.progressTitle.set_text(title);
             }
             string newText = this.state.actionLog != "" ? this.state.actionLog : Views.ProgressLogHelper.PLACEHOLDER;
-            this.progressLog.update (this.progressScroll, this.progressView, newText);
-            this.progressDismissButton.set_visible (!this.state.actionInProgress);
+            this.progressLog.update(this.progressScroll, this.progressView, newText);
+            this.progressDismissButton.set_visible(!this.state.actionInProgress);
         }
 
         private void onProgressCopyClicked () {
-            var display = Gdk.Display.get_default ();
-            display.get_clipboard ().set_text (this.state.actionLog);
+            var display = Gdk.Display.get_default();
+            display.get_clipboard().set_text(this.state.actionLog);
         }
 
         private void onProgressDismissClicked () {
-            if (this.state.actionInProgress) return;
-            this.state.clearActionLog ();
-            this.state.changed ();
+            if (this.state.actionInProgress) {
+                return;
+            }
+            this.state.clearActionLog();
+            this.state.changed();
         }
 
         private void rebuildCards () {
-            this.clearCards ();
+            this.clearCards();
 
             if (this.state.apps.length() == 0) {
-                this.emptyTitle.set_text ("No apps found");
-                this.emptyHint.set_text ("Add compose projects to your apps folder,\nor change it in Settings (hamburger menu).");
-                this.contentStack.set_visible_child (this.emptyState);
+                this.emptyTitle.set_text("No apps found");
+                this.emptyHint.set_text("Add compose projects to your apps folder,\nor change it in Settings (hamburger menu).");
+                this.contentStack.set_visible_child(this.emptyState);
                 return;
             }
 
-            var ordered = this.orderedMatchingApps ();
+            var ordered = this.orderedMatchingApps();
             if (ordered.length() == 0) {
-                this.emptyTitle.set_text ("No matching apps");
-                this.emptyHint.set_text ("Try a different filter.");
-                this.contentStack.set_visible_child (this.emptyState);
+                this.emptyTitle.set_text("No matching apps");
+                this.emptyHint.set_text("Try a different filter.");
+                this.contentStack.set_visible_child(this.emptyState);
                 return;
             }
 
-            this.contentStack.set_visible_child (this.flowBox);
+            this.contentStack.set_visible_child(this.flowBox);
 
             foreach (var app in ordered) {
-                this.appendCard (app);
+                this.appendCard(app);
             }
         }
 
         private void clearCards () {
             // Remove all existing children from flowBox
-            var child = this.flowBox.get_first_child ();
+            var child = this.flowBox.get_first_child();
             while (child != null) {
-                var next = child.get_next_sibling ();
-                this.flowBox.remove (child);
+                var next = child.get_next_sibling();
+                this.flowBox.remove(child);
                 child = next;
             }
-            this.cards = new List<Views.OverviewCard> ();
+            this.cards = new GLib.List<Views.OverviewCard>();
         }
 
         /*
          * Apps passing the active filter, status-ranked then named,
          * with pinned apps first when enabled.
          */
-        private List<ComposeApp> orderedMatchingApps () {
-            var matching = new List<ComposeApp> ();
+        private GLib.List<ComposeApp> orderedMatchingApps () {
+            var matching = new GLib.List<ComposeApp>();
             foreach (var app in this.state.apps) {
-                if (this.matchesFilter (app)) matching.append (app);
+                if (this.matchesFilter(app)) {
+                    matching.append(app);
+                }
             }
 
-            matching.sort ((a, b) => {
-                int ra = Logic.AppStatus.rankForCounts (a.serviceCount, a.runningCount);
-                int rb = Logic.AppStatus.rankForCounts (b.serviceCount, b.runningCount);
-                if (ra != rb) return ra - rb;
-                if (a.name < b.name) return -1;
-                if (a.name > b.name) return 1;
+            matching.sort((a, b) => {
+                int ra = Logic.AppStatus.rankForCounts(a.serviceCount, a.runningCount);
+                int rb = Logic.AppStatus.rankForCounts(b.serviceCount, b.runningCount);
+                if (ra != rb) {
+                    return ra - rb;
+                }
+                if (a.name < b.name) {
+                    return -1;
+                }
+                if (a.name > b.name) {
+                    return 1;
+                }
                 return 0;
             });
 
             // Pinned apps first when enabled, preserving the order above.
-            var ordered = new List<ComposeApp> ();
+            var ordered = new GLib.List<ComposeApp>();
             if (this.state.pinnedFirst) {
                 foreach (var app in matching) {
-                    if (this.state.isPinned (app.name)) ordered.append (app);
+                    if (this.state.isPinned(app.name)) {
+                        ordered.append(app);
+                    }
                 }
                 foreach (var app in matching) {
-                    if (!this.state.isPinned (app.name)) ordered.append (app);
+                    if (!this.state.isPinned(app.name)) {
+                        ordered.append(app);
+                    }
                 }
             } else {
                 foreach (var app in matching) {
-                    ordered.append (app);
+                    ordered.append(app);
                 }
             }
             return ordered;
@@ -299,33 +331,33 @@ namespace Views {
                 this.state.changed();
             });
             card.add_controller(click);
-            card.set_cursor_from_name ("pointer");
+            card.set_cursor_from_name("pointer");
 
-            string status = Logic.AppStatus.rankLabelForCounts (app.serviceCount, app.runningCount);
-            string summary = "%s, %s, %d service%s".printf (
+            string status = Logic.AppStatus.rankLabelForCounts(app.serviceCount, app.runningCount);
+            string summary = "%s, %s, %d service%s".printf(
                 app.name,
                 status,
                 app.serviceCount,
                 app.serviceCount == 1 ? "" : "s");
             var props = new Gtk.AccessibleProperty[] { Gtk.AccessibleProperty.LABEL };
             var values = new GLib.Value[1];
-            values[0] = GLib.Value (typeof (string));
-            values[0].set_string (summary);
-            card.update_property_value (props, values);
+            values[0] = GLib.Value(typeof (string));
+            values[0].set_string(summary);
+            card.update_property_value(props, values);
 
             // Keyboard: focusable cards, Enter/Space opens details.
-            card.set_focusable (true);
-            card.set_focus_on_click (true);
-            var key = new Gtk.EventControllerKey ();
-            key.key_pressed.connect ((keyval, keycode, mods) => {
+            card.set_focusable(true);
+            card.set_focus_on_click(true);
+            var key = new Gtk.EventControllerKey();
+            key.key_pressed.connect((keyval, keycode, mods) => {
                 if (keyval == Gdk.Key.Return || keyval == Gdk.Key.KP_Enter || keyval == Gdk.Key.space) {
                     this.state.selectedApp = app;
-                    this.state.changed ();
+                    this.state.changed();
                     return true;
                 }
                 return false;
             });
-            card.add_controller (key);
+            card.add_controller(key);
 
             this.flowBox.append(card);
             this.cards.append(card);
@@ -340,7 +372,7 @@ namespace Views {
                 case "stopped":
                     return app.runningCount == 0;
                 case "pinned":
-                    return this.state.isPinned (app.name);
+                    return this.state.isPinned(app.name);
                 default:
                     return true;
             }
@@ -355,13 +387,13 @@ namespace Views {
         }
 
         private void setupStopAllActions () {
-            var actions = new GLib.SimpleActionGroup ();
-            var down = new GLib.SimpleAction ("down", null);
-            down.activate.connect (() => {
-                Logic.ComposeDeck.downAllApps ();
+            var actions = new GLib.SimpleActionGroup();
+            var down = new GLib.SimpleAction("down", null);
+            down.activate.connect(() => {
+                Logic.ComposeDeck.downAllApps();
             });
-            actions.add_action (down);
-            this.insert_action_group ("stopall", actions);
+            actions.add_action(down);
+            this.insert_action_group("stopall", actions);
         }
 
         private void onRestartAllClicked () {

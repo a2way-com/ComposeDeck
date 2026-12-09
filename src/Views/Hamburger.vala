@@ -1,6 +1,3 @@
-using Gtk;
-using Adw;
-using GLib;
 using Logic;
 
 namespace Views {
@@ -49,8 +46,8 @@ namespace Views {
         }
 
         private void onSettingsClicked () {
-            var settings = new SettingsWindow ();
-            settings.present (this.window);
+            var settings = new SettingsWindow();
+            settings.present(this.window);
         }
 
         private void onAboutClicked () {

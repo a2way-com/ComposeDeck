@@ -1,7 +1,3 @@
-using Adw;
-using GLib;
-using Views;
-using Logic;
 
 namespace Logic {
     public class Application : Adw.Application {
@@ -10,7 +6,7 @@ namespace Logic {
         private static Application? instance;
 
         public Application () {
-            Object(application_id: ComposeDeck.APP_ID);
+            GLib.Object(application_id: ComposeDeck.APP_ID);
         }
 
         protected override void activate () {
@@ -25,7 +21,7 @@ namespace Logic {
 
         public static State getState () {
             if (instance == null || instance.state == null) {
-                GLib.error ("Application state is not initialized");
+                GLib.error("Application state is not initialized");
             }
             return instance.state;
         }

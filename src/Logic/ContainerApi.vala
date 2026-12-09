@@ -1,5 +1,3 @@
-using GLib;
-using Json;
 
 namespace Logic {
     /*
@@ -22,27 +20,37 @@ namespace Logic {
         public static GLib.List<AppService> listContainers (string? sock, out bool ok) {
             ok = false;
             var result = new GLib.List<AppService>();
-            if (sock == null) return result;
+            if (sock == null) {
+                return result;
+            }
 
             int httpStatus;
             string? body;
-            if (!EngineTransport.fetchHttp (sock, "GET /containers/json?all=true HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n", EngineTransport.LIST_TIMEOUT, out httpStatus, out body)) {
-                ComposeService.forgetSocket (sock);
+            if (!EngineTransport.fetchHttp(sock, "GET /containers/json?all=true HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n", EngineTransport.LIST_TIMEOUT, out httpStatus, out body)) {
+                ComposeService.forgetSocket(sock);
                 return result;
             }
-            if (httpStatus != 200 || body == null) return result;
+            if (httpStatus != 200 || body == null) {
+                return result;
+            }
 
             try {
                 var parser = new Json.Parser();
                 parser.load_from_data(body, -1);
                 var root = parser.get_root();
-                if (root == null) return result;
+                if (root == null) {
+                    return result;
+                }
                 var array = root.get_array();
-                if (array == null) return result;
+                if (array == null) {
+                    return result;
+                }
 
                 for (int i = 0; i < array.get_length(); i++) {
                     var obj = array.get_object_element(i);
-                    if (obj == null) continue;
+                    if (obj == null) {
+                        continue;
+                    }
                     string state = obj.get_string_member("State");
                     bool running = (state == "running");
 
@@ -50,12 +58,12 @@ namespace Logic {
                     string projectLabel;
                     string configFiles;
                     string workingDir;
-                    parseContainerLabels (obj, out svcName, out projectLabel, out configFiles, out workingDir);
-                    string containerName = parseContainerName (obj, ref svcName);
+                    parseContainerLabels(obj, out svcName, out projectLabel, out configFiles, out workingDir);
+                    string containerName = parseContainerName(obj, ref svcName);
 
                     string image = obj.has_member("Image") ? obj.get_string_member("Image") : "";
                     string status = obj.has_member("Status") ? obj.get_string_member("Status") : "";
-                    var ports = parseContainerPorts (obj);
+                    var ports = parseContainerPorts(obj);
 
                     var service = new AppService(svcName, running);
                     service.containerName = containerName;
@@ -64,7 +72,7 @@ namespace Logic {
                     service.workingDir = workingDir;
                     service.image = image;
                     service.statusText = status;
-                    service.healthStatus = fetchHealthStatus (containerName);
+                    service.healthStatus = fetchHealthStatus(containerName);
 
                     foreach (var port in ports) {
                         service.ports.append(port);
@@ -73,7 +81,7 @@ namespace Logic {
                 }
                 ok = true;
                 return result;
-            } catch (Error e) {
+            } catch (GLib.Error e) {
                 return result;
             }
         }
@@ -87,20 +95,24 @@ namespace Logic {
             projectLabel = "";
             configFiles = "";
             workingDir = "";
-            if (!obj.has_member ("Labels")) return;
-            var labels = obj.get_object_member ("Labels");
-            if (labels == null) return;
-            if (labels.has_member ("com.docker.compose.service")) {
-                svcName = labels.get_string_member ("com.docker.compose.service");
+            if (!obj.has_member("Labels")) {
+                return;
             }
-            if (labels.has_member ("com.docker.compose.project")) {
-                projectLabel = labels.get_string_member ("com.docker.compose.project");
+            var labels = obj.get_object_member("Labels");
+            if (labels == null) {
+                return;
             }
-            if (labels.has_member ("com.docker.compose.project.config_files")) {
-                configFiles = labels.get_string_member ("com.docker.compose.project.config_files");
+            if (labels.has_member("com.docker.compose.service")) {
+                svcName = labels.get_string_member("com.docker.compose.service");
             }
-            if (labels.has_member ("com.docker.compose.project.working_dir")) {
-                workingDir = labels.get_string_member ("com.docker.compose.project.working_dir");
+            if (labels.has_member("com.docker.compose.project")) {
+                projectLabel = labels.get_string_member("com.docker.compose.project");
+            }
+            if (labels.has_member("com.docker.compose.project.config_files")) {
+                configFiles = labels.get_string_member("com.docker.compose.project.config_files");
+            }
+            if (labels.has_member("com.docker.compose.project.working_dir")) {
+                workingDir = labels.get_string_member("com.docker.compose.project.working_dir");
             }
         }
 
@@ -110,14 +122,22 @@ namespace Logic {
          * show their services as not created otherwise.
          */
         public static string parseContainerName (Json.Object obj, ref string svcName) {
-            if (!obj.has_member ("Names")) return "";
-            var names = obj.get_array_member ("Names");
-            if (names == null || names.get_length () == 0) return "";
-            string? nm = names.get_string_element (0);
-            if (nm == null) return "";
+            if (!obj.has_member("Names")) {
+                return "";
+            }
+            var names = obj.get_array_member("Names");
+            if (names == null || names.get_length() == 0) {
+                return "";
+            }
+            string? nm = names.get_string_element(0);
+            if (nm == null) {
+                return "";
+            }
             string bare = nm;
-            while (bare.has_prefix ("/")) bare = bare.substring (1);
-            if (svcName == "" && bare.index_of ("/") < 0 && bare != "") {
+            while (bare.has_prefix("/")) {
+                bare = bare.substring(1);
+            }
+            if (svcName == "" && bare.index_of("/") < 0 && bare != "") {
                 svcName = bare;
             }
             return bare;
@@ -127,20 +147,32 @@ namespace Logic {
          * Published port mappings for one listed container.
          */
         public static GLib.List<AppPort> parseContainerPorts (Json.Object obj) {
-            var ports = new GLib.List<AppPort> ();
-            if (!obj.has_member ("Ports")) return ports;
-            var portArray = obj.get_array_member ("Ports");
-            if (portArray == null) return ports;
-            for (int p = 0; p < portArray.get_length (); p++) {
-                var portObj = portArray.get_object_element (p);
-                if (portObj == null) continue;
+            var ports = new GLib.List<AppPort>();
+            if (!obj.has_member("Ports")) {
+                return ports;
+            }
+            var portArray = obj.get_array_member("Ports");
+            if (portArray == null) {
+                return ports;
+            }
+            for (int p = 0; p < portArray.get_length(); p++) {
+                var portObj = portArray.get_object_element(p);
+                if (portObj == null) {
+                    continue;
+                }
                 int privatePort = 0;
                 int publicPort = 0;
                 string type = "tcp";
-                if (portObj.has_member ("PrivatePort")) privatePort = (int) portObj.get_int_member ("PrivatePort");
-                if (portObj.has_member ("PublicPort")) publicPort = (int) portObj.get_int_member ("PublicPort");
-                if (portObj.has_member ("Type")) type = portObj.get_string_member ("Type");
-                ports.append (new AppPort (publicPort, privatePort, type));
+                if (portObj.has_member("PrivatePort")) {
+                    privatePort = (int) portObj.get_int_member("PrivatePort");
+                }
+                if (portObj.has_member("PublicPort")) {
+                    publicPort = (int) portObj.get_int_member("PublicPort");
+                }
+                if (portObj.has_member("Type")) {
+                    type = portObj.get_string_member("Type");
+                }
+                ports.append(new AppPort(publicPort, privatePort, type));
             }
             return ports;
         }
@@ -150,22 +182,30 @@ namespace Logic {
          * container reports none. Malformed responses stay empty.
          */
         public static string fetchHealthStatus (string containerName) {
-            if (containerName == "") return "";
-            string? inspect = containerInspect (containerName);
-            if (inspect == null) return "";
+            if (containerName == "") {
+                return "";
+            }
+            string? inspect = containerInspect(containerName);
+            if (inspect == null) {
+                return "";
+            }
             try {
-                var hParser = new Json.Parser ();
-                hParser.load_from_data (inspect, -1);
-                var hRoot = hParser.get_root ();
-                var hObj = hRoot != null ? hRoot.get_object () : null;
-                if (hObj == null) return "";
-                var hState = hObj.get_object_member ("State");
-                if (hState == null || !hState.has_member ("Health")) return "";
-                var hHealth = hState.get_object_member ("Health");
-                if (hHealth != null && hHealth.has_member ("Status")) {
-                    return hHealth.get_string_member ("Status");
+                var hParser = new Json.Parser();
+                hParser.load_from_data(inspect, -1);
+                var hRoot = hParser.get_root();
+                var hObj = hRoot != null ? hRoot.get_object() : null;
+                if (hObj == null) {
+                    return "";
                 }
-            } catch (Error e) {
+                var hState = hObj.get_object_member("State");
+                if (hState == null || !hState.has_member("Health")) {
+                    return "";
+                }
+                var hHealth = hState.get_object_member("Health");
+                if (hHealth != null && hHealth.has_member("Status")) {
+                    return hHealth.get_string_member("Status");
+                }
+            } catch (GLib.Error e) {
                 // Ignore malformed inspect response.
             }
             return "";
@@ -182,16 +222,20 @@ namespace Logic {
             detail = null;
             string? sock = ComposeService.activeSocketPath();
             if (sock == null) {
-                if (!ComposeService.ensureService()) return false;
+                if (!ComposeService.ensureService()) {
+                    return false;
+                }
                 sock = ComposeService.activeSocketPath();
             }
-            if (sock == null) return false;
+            if (sock == null) {
+                return false;
+            }
 
             int status;
             string? body;
             string request = method + " /containers/" + resource + " HTTP/1.0\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-            if (!EngineTransport.fetchHttp (sock, request, EngineTransport.ACTION_TIMEOUT, out status, out body)) {
-                ComposeService.forgetSocket (sock);
+            if (!EngineTransport.fetchHttp(sock, request, EngineTransport.ACTION_TIMEOUT, out status, out body)) {
+                ComposeService.forgetSocket(sock);
                 return false;
             }
             if (status < 0) {
@@ -199,7 +243,7 @@ namespace Logic {
                 return false;
             }
             if (status < 200 || status >= 300) {
-                detail = apiErrorDetail (body);
+                detail = apiErrorDetail(body);
                 return false;
             }
             return true;
@@ -211,30 +255,40 @@ namespace Logic {
          * Falls back to the raw body when it is not JSON.
          */
         public static string? apiErrorDetail (string? body) {
-            if (body == null) return null;
-            string text = body.strip ();
-            if (text == "") return null;
+            if (body == null) {
+                return null;
+            }
+            string text = body.strip();
+            if (text == "") {
+                return null;
+            }
             try {
-                var parser = new Json.Parser ();
-                parser.load_from_data (text, -1);
-                var root = parser.get_root ();
-                var obj = root != null ? root.get_object () : null;
-                if (obj != null && obj.has_member ("message")) {
-                    text = obj.get_string_member ("message").strip ();
+                var parser = new Json.Parser();
+                parser.load_from_data(text, -1);
+                var root = parser.get_root();
+                var obj = root != null ? root.get_object() : null;
+                if (obj != null && obj.has_member("message")) {
+                    text = obj.get_string_member("message").strip();
                 }
-            } catch (Error e) {
+            } catch (GLib.Error e) {
                 // Not JSON; report the raw body.
             }
-            if (text == "") return null;
-            text = text.replace ("\n", " ").replace ("\r", " ").strip ();
-            while (text.contains ("  ")) text = text.replace ("  ", " ");
-            if (text.length > ERROR_SNIPPET_MAX) text = text.substring (0, ERROR_SNIPPET_MAX) + "…";
+            if (text == "") {
+                return null;
+            }
+            text = text.replace("\n", " ").replace("\r", " ").strip();
+            while (text.contains("  ")) {
+                text = text.replace("  ", " ");
+            }
+            if (text.length > ERROR_SNIPPET_MAX) {
+                text = text.substring(0, ERROR_SNIPPET_MAX) + "…";
+            }
             return text;
         }
 
         public static bool containerAction (string name, string action, out string? detail) {
             detail = null;
-            return containerRequest ("POST", name + "/" + action, out detail);
+            return containerRequest("POST", name + "/" + action, out detail);
         }
 
         /*
@@ -243,16 +297,20 @@ namespace Logic {
          */
         public static string? containerInspect (string name) {
             string? sock = ComposeService.activeSocketPath();
-            if (sock == null) return null;
+            if (sock == null) {
+                return null;
+            }
 
             int status;
             string? body;
             string request = "GET /containers/" + name + "/json HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n";
-            if (!EngineTransport.fetchHttp (sock, request, EngineTransport.LIST_TIMEOUT, out status, out body)) {
-                ComposeService.forgetSocket (sock);
+            if (!EngineTransport.fetchHttp(sock, request, EngineTransport.LIST_TIMEOUT, out status, out body)) {
+                ComposeService.forgetSocket(sock);
                 return null;
             }
-            if (status != 200 || body == null) return null;
+            if (status != 200 || body == null) {
+                return null;
+            }
             return body;
         }
 
@@ -265,19 +323,23 @@ namespace Logic {
         public static string? containerLogs (string name, int tail = 200) {
             string? sock = ComposeService.activeSocketPath();
             if (sock == null) {
-                if (!ComposeService.ensureService()) return null;
+                if (!ComposeService.ensureService()) {
+                    return null;
+                }
                 sock = ComposeService.activeSocketPath();
             }
-            if (sock == null) return null;
+            if (sock == null) {
+                return null;
+            }
 
-            var socket = EngineTransport.openSocket (sock, EngineTransport.ACTION_TIMEOUT);
+            var socket = EngineTransport.openSocket(sock, EngineTransport.ACTION_TIMEOUT);
             if (socket == null) {
                 ComposeService.forgetSocket(sock);
                 return null;
             }
 
             try {
-                string tailParam = tail > 0 ? tail.to_string () : "all";
+                string tailParam = tail > 0 ? tail.to_string() : "all";
                 string request = "GET /containers/" + name + "/logs?stdout=1&stderr=1&tail=" + tailParam + " HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n";
                 socket.send(request.data, null);
 
@@ -287,24 +349,32 @@ namespace Logic {
                     return null;
                 }
 
-                // Find body start in raw bytes (HTTP headers end at \r\n\r\n).
-                // We must work with raw bytes because the multiplexed log stream
-                // contains null bytes that would truncate a string.
+                /*
+                 * Find body start in raw bytes (HTTP headers end at \r\n\r\n).
+                 * We must work with raw bytes because the multiplexed log stream
+                 * contains null bytes that would truncate a string.
+                 */
                 uint8[] raw = response.data;
-                int bodyStart = findBodyStart (raw);
-                if (bodyStart < 0) return null;
+                int bodyStart = findBodyStart(raw);
+                if (bodyStart < 0) {
+                    return null;
+                }
 
-                string? demuxed = decodeMultiplexedLogs (raw, bodyStart);
-                if (demuxed != null) return demuxed;
+                string? demuxed = decodeMultiplexedLogs(raw, bodyStart);
+                if (demuxed != null) {
+                    return demuxed;
+                }
 
                 // Raw stream: return the body as-is.
-                var fallback = new StringBuilder();
+                var fallback = new GLib.StringBuilder();
                 for (int i = bodyStart; i < raw.length; i++) {
                     fallback.append_c((char) raw[i]);
                 }
-                if (fallback.len > 0) return fallback.str;
+                if (fallback.len > 0) {
+                    return fallback.str;
+                }
                 return null;
-            } catch (Error e) {
+            } catch (GLib.Error e) {
                 ComposeService.forgetSocket(sock);
                 return null;
             } finally {
@@ -333,16 +403,20 @@ namespace Logic {
          * or holds no payload, so the caller falls back to raw.
          */
         public static string? decodeMultiplexedLogs (uint8[] raw, int bodyStart) {
-            // A frame header is a stream type (0-2) followed by three
-            // zero bytes. Containers with a TTY send raw text instead.
+            /*
+             * A frame header is a stream type (0-2) followed by three
+             * zero bytes. Containers with a TTY send raw text instead.
+             */
             bool multiplexed = bodyStart + 8 <= raw.length
                 && raw[bodyStart] <= 2
                 && raw[bodyStart + 1] == 0
                 && raw[bodyStart + 2] == 0
                 && raw[bodyStart + 3] == 0;
-            if (!multiplexed) return null;
+            if (!multiplexed) {
+                return null;
+            }
 
-            var result = new StringBuilder();
+            var result = new GLib.StringBuilder();
             int pos = bodyStart;
             while (pos + 8 <= raw.length) {
                 uint32 size = ((uint32) raw[pos + 4] << 24)
@@ -350,30 +424,36 @@ namespace Logic {
                             | ((uint32) raw[pos + 6] << 8)
                             | ((uint32) raw[pos + 7]);
                 pos += 8;
-                if (pos + (int) size > raw.length) size = (uint32) (raw.length - pos);
+                if (pos + (int) size > raw.length) {
+                    size = (uint32) (raw.length - pos);
+                }
                 for (uint32 i = 0; i < size; i++) {
                     result.append_c((char) raw[pos + (int) i]);
                 }
                 pos += (int) size;
-                if (size == 0) break;
+                if (size == 0) {
+                    break;
+                }
             }
-            if (result.len > 0) return result.str;
+            if (result.len > 0) {
+                return result.str;
+            }
             return null;
         }
 
         public static bool startContainer (string name, out string? detail) {
             detail = null;
-            return containerAction (name, "start", out detail);
+            return containerAction(name, "start", out detail);
         }
 
         public static bool stopContainer (string name, out string? detail) {
             detail = null;
-            return containerAction (name, "stop?t=10", out detail);
+            return containerAction(name, "stop?t=10", out detail);
         }
 
         public static bool restartContainer (string name, out string? detail) {
             detail = null;
-            return containerAction (name, "restart?t=10", out detail);
+            return containerAction(name, "restart?t=10", out detail);
         }
 
         /*
@@ -382,7 +462,7 @@ namespace Logic {
          */
         public static bool removeContainer (string name, out string? detail) {
             detail = null;
-            return containerRequest ("DELETE", name + "?force=true", out detail);
+            return containerRequest("DELETE", name + "?force=true", out detail);
         }
     }
 }

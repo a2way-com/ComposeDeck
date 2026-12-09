@@ -1,5 +1,3 @@
-using GLib;
-using Logic;
 
 /*
  * Main — application entry point.

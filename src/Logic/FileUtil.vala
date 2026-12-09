@@ -9,9 +9,9 @@ namespace Logic {
         public static string? readText (string path) {
             try {
                 string text;
-                GLib.FileUtils.get_contents (path, out text);
+                GLib.FileUtils.get_contents(path, out text);
                 return text;
-            } catch (Error e) {
+            } catch (GLib.Error e) {
                 return null;
             }
         }
@@ -20,9 +20,9 @@ namespace Logic {
             error = null;
             text = "";
             try {
-                GLib.FileUtils.get_contents (path, out text);
+                GLib.FileUtils.get_contents(path, out text);
                 return true;
-            } catch (Error e) {
+            } catch (GLib.Error e) {
                 error = e.message;
                 return false;
             }
@@ -31,16 +31,16 @@ namespace Logic {
         public static bool writeText (string path, string text, out string? error) {
             error = null;
             try {
-                var file = GLib.File.new_for_path (path);
-                var stream = file.replace (null, false, GLib.FileCreateFlags.NONE, null);
+                var file = GLib.File.new_for_path(path);
+                var stream = file.replace(null, false, GLib.FileCreateFlags.NONE, null);
                 var data = new uint8[text.length];
                 for (int i = 0; i < text.length; i++) {
                     data[i] = (uint8) text[i];
                 }
-                stream.write_all (data, null);
-                stream.close (null);
+                stream.write_all(data, null);
+                stream.close(null);
                 return true;
-            } catch (Error e) {
+            } catch (GLib.Error e) {
                 error = e.message;
                 return false;
             }

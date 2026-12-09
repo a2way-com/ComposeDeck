@@ -1,6 +1,3 @@
-using Gtk;
-using GLib;
-using Logic;
 
 namespace Views {
     /*
@@ -22,28 +19,28 @@ namespace Views {
 
         public EnvVariableRow (Logic.EnvLine line, string comment = "") {
             this.line = line;
-            this.keyEntry.set_text (line.key);
-            this.valueEntry.set_text (line.value);
-            this.commentLabel.set_text (comment);
-            this.commentLabel.set_visible (comment != "");
+            this.keyEntry.set_text(line.key);
+            this.valueEntry.set_text(line.value);
+            this.commentLabel.set_text(comment);
+            this.commentLabel.set_visible(comment != "");
 
-            this.revealButton.toggled.connect (() => {
-                bool shown = this.revealButton.get_active ();
-                this.valueEntry.set_visibility (shown);
-                this.revealButton.set_tooltip_text (shown ? "Hide value" : "Show value");
+            this.revealButton.toggled.connect(() => {
+                bool shown = this.revealButton.get_active();
+                this.valueEntry.set_visibility(shown);
+                this.revealButton.set_tooltip_text(shown ? "Hide value" : "Show value");
             });
-            this.keyEntry.changed.connect (this.updateSecretState);
-            this.removeButton.clicked.connect (() => this.remove_requested ());
+            this.keyEntry.changed.connect(this.updateSecretState);
+            this.removeButton.clicked.connect(() => this.remove_requested());
 
-            this.updateSecretState ();
+            this.updateSecretState();
         }
 
         public string keyText () {
-            return this.keyEntry.get_text ().strip ();
+            return this.keyEntry.get_text().strip();
         }
 
         public string valueText () {
-            return this.valueEntry.get_text ();
+            return this.valueEntry.get_text();
         }
 
         /*
@@ -51,9 +48,11 @@ namespace Views {
          * from the key and value instead of its original text.
          */
         public void commit () {
-            string key = this.keyText ();
-            string value = this.valueText ();
-            if (key == this.line.key && value == this.line.value) return;
+            string key = this.keyText();
+            string value = this.valueText();
+            if (key == this.line.key && value == this.line.value) {
+                return;
+            }
             this.line.key = key;
             this.line.value = value;
             this.line.dirty = true;
@@ -61,26 +60,26 @@ namespace Views {
 
         public void setInvalid (bool invalid) {
             if (invalid) {
-                this.keyEntry.add_css_class ("error");
-                this.keyEntry.set_tooltip_text ("Enter a unique variable name");
+                this.keyEntry.add_css_class("error");
+                this.keyEntry.set_tooltip_text("Enter a unique variable name");
             } else {
-                this.keyEntry.remove_css_class ("error");
-                this.keyEntry.set_tooltip_text ("Variable name");
+                this.keyEntry.remove_css_class("error");
+                this.keyEntry.set_tooltip_text("Variable name");
             }
         }
 
         public void grabKeyFocus () {
-            this.keyEntry.grab_focus ();
+            this.keyEntry.grab_focus();
         }
 
         private void updateSecretState () {
-            bool secret = Logic.EnvDocument.isSecretKey (this.keyEntry.get_text ());
-            this.revealButton.set_visible (secret);
+            bool secret = Logic.EnvDocument.isSecretKey(this.keyEntry.get_text());
+            this.revealButton.set_visible(secret);
             if (!secret) {
-                this.valueEntry.set_visibility (true);
-                this.revealButton.set_active (false);
-            } else if (!this.revealButton.get_active ()) {
-                this.valueEntry.set_visibility (false);
+                this.valueEntry.set_visibility(true);
+                this.revealButton.set_active(false);
+            } else if (!this.revealButton.get_active()) {
+                this.valueEntry.set_visibility(false);
             }
         }
     }

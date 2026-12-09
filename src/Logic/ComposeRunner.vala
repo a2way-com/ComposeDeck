@@ -1,5 +1,3 @@
-using GLib;
-using Json;
 
 namespace Logic {
     /*
@@ -31,10 +29,9 @@ namespace Logic {
          * name without a terminal to prompt on.
          */
         public static bool isShortNameFailure (string output) {
-            string text = output.down ();
-            return text.contains ("short-name") || text.contains ("short name");
+            string text = output.down();
+            return text.contains("short-name") || text.contains("short name");
         }
-
 
         /*
          * The compose argv tail for one action: down variants remove,
@@ -61,21 +58,25 @@ namespace Logic {
          */
         private static void applyPodmanScope (string path, ref string[] primary, ref string[] fallback, out string? overrideStdin) {
             overrideStdin = null;
-            if (ComposeService.activeEngineType () != ContainerEngine.PODMAN) return;
-            overrideStdin = ComposeYaml.composeOverrideStdin (path);
-            if (overrideStdin != null) {
-                primary = withExtraFile (primary, "-");
-                fallback = withExtraFile (fallback, "-");
-                // The wrapper's provider notice would otherwise land in
-                // captured output on every run; silence it at the source.
-                primary = withEnv (primary, "--env=PODMAN_COMPOSE_WARNING_LOGS=false");
-                fallback = withEnv (fallback, "--env=PODMAN_COMPOSE_WARNING_LOGS=false");
+            if (ComposeService.activeEngineType() != ContainerEngine.PODMAN) {
+                return;
             }
-            string? usernsConf = ensureContainersConf ();
+            overrideStdin = ComposeYaml.composeOverrideStdin(path);
+            if (overrideStdin != null) {
+                primary = withExtraFile(primary, "-");
+                fallback = withExtraFile(fallback, "-");
+                /*
+                 * The wrapper's provider notice would otherwise land in
+                 * captured output on every run; silence it at the source.
+                 */
+                primary = withEnv(primary, "--env=PODMAN_COMPOSE_WARNING_LOGS=false");
+                fallback = withEnv(fallback, "--env=PODMAN_COMPOSE_WARNING_LOGS=false");
+            }
+            string? usernsConf = ensureContainersConf();
             if (usernsConf != null) {
                 string userNsEnv = "--env=CONTAINERS_CONF=" + usernsConf;
-                primary = withEnv (primary, userNsEnv);
-                fallback = withEnv (fallback, userNsEnv);
+                primary = withEnv(primary, userNsEnv);
+                fallback = withEnv(fallback, userNsEnv);
             }
         }
 
@@ -87,18 +88,24 @@ namespace Logic {
         private static bool runWithFallback (string path, string[] primary, string[] fallback, string cli, string fallbackCli, string? stdinText, LogLineFunc? onLine, out string primaryOutput, out string fallbackOutput, GLib.List<string> details) {
             primaryOutput = "";
             fallbackOutput = "";
-            int primaryStatus = runCompose (path, primary, out primaryOutput, stdinText, onLine);
-            if (primaryStatus == 0) return true;
+            int primaryStatus = runCompose(path, primary, out primaryOutput, stdinText, onLine);
+            if (primaryStatus == 0) {
+                return true;
+            }
 
             if (onLine != null) {
-                onLine ("Primary (%s) failed, trying %s…".printf (cli, fallbackCli));
+                onLine("Primary (%s) failed, trying %s…".printf(cli, fallbackCli));
             }
-            int fallbackStatus = runCompose (path, fallback, out fallbackOutput, stdinText, onLine);
-            if (fallbackStatus == 0) return true;
+            int fallbackStatus = runCompose(path, fallback, out fallbackOutput, stdinText, onLine);
+            if (fallbackStatus == 0) {
+                return true;
+            }
 
-            if (primaryOutput != "") details.append (composeDetail (primaryOutput));
+            if (primaryOutput != "") {
+                details.append(composeDetail(primaryOutput));
+            }
             if (fallbackOutput != "" && fallbackOutput != primaryOutput) {
-                details.append (composeDetail (fallbackOutput));
+                details.append(composeDetail(fallbackOutput));
             }
             return false;
         }
@@ -113,28 +120,34 @@ namespace Logic {
         private static bool tryShortNameFallback (string path, string[] primary, string[] fallback, string? stdinText, string primaryOutput, string fallbackOutput, LogLineFunc? onLine, GLib.List<string> details, out string retryPrimaryOutput, out string retryFallbackOutput) {
             retryPrimaryOutput = "";
             retryFallbackOutput = "";
-            if (ComposeService.activeEngineType () != ContainerEngine.PODMAN) return false;
-            if (!isShortNameFailure (primaryOutput) && !isShortNameFailure (fallbackOutput)) return false;
-            string registry = ComposeService.shortNameFallbackValue ();
-            string? conf = registry != "" ? ensureFallbackConf (registry) : null;
-            if (conf == null) return false;
+            if (ComposeService.activeEngineType() != ContainerEngine.PODMAN) {
+                return false;
+            }
+            if (!isShortNameFailure(primaryOutput) && !isShortNameFailure(fallbackOutput)) {
+                return false;
+            }
+            string registry = ComposeService.shortNameFallbackValue();
+            string? conf = registry != "" ? ensureFallbackConf(registry) : null;
+            if (conf == null) {
+                return false;
+            }
             if (onLine != null) {
-                onLine ("Retrying with registry fallback (%s)…".printf (registry));
+                onLine("Retrying with registry fallback (%s)…".printf(registry));
             }
             string retryEnv = "--env=CONTAINERS_REGISTRIES_CONF=" + conf;
-            if (runCompose (path, withEnv (primary, retryEnv), out retryPrimaryOutput, stdinText, onLine) == 0) {
+            if (runCompose(path, withEnv(primary, retryEnv), out retryPrimaryOutput, stdinText, onLine) == 0) {
                 return true;
             }
-            if (runCompose (path, withEnv (fallback, retryEnv), out retryFallbackOutput, stdinText, onLine) == 0) {
+            if (runCompose(path, withEnv(fallback, retryEnv), out retryFallbackOutput, stdinText, onLine) == 0) {
                 return true;
             }
             if (retryPrimaryOutput != "" && retryPrimaryOutput != primaryOutput &&
                 retryPrimaryOutput != fallbackOutput) {
-                details.append (composeDetail (retryPrimaryOutput));
+                details.append(composeDetail(retryPrimaryOutput));
             }
             if (retryFallbackOutput != "" && retryFallbackOutput != primaryOutput &&
                 retryFallbackOutput != fallbackOutput && retryFallbackOutput != retryPrimaryOutput) {
-                details.append (composeDetail (retryFallbackOutput));
+                details.append(composeDetail(retryFallbackOutput));
             }
             return false;
         }
@@ -148,22 +161,34 @@ namespace Logic {
          */
         private static void finishWithFailure (string subcommand, string path, string primaryOutput, string fallbackOutput, string retryPrimaryOutput, string retryFallbackOutput, GLib.List<string> details, out string? detail) {
             detail = null;
-            var seen = new HashTable<string, bool> (str_hash, str_equal);
+            var seen = new GLib.HashTable<string, bool>(GLib.str_hash, GLib.str_equal);
             foreach (var full in new string[] { primaryOutput, fallbackOutput, retryPrimaryOutput, retryFallbackOutput }) {
-                string text = full.strip ();
-                if (text == "" || seen.contains (text)) continue;
-                seen.insert (text, true);
-                if (text.length > 2000) text = text.substring (0, 2000) + "…";
-                warning ("compose %s failed for %s: %s", subcommand, path, text);
+                string text = full.strip();
+                if (text == "" || seen.contains(text)) {
+                    continue;
+                }
+                seen.insert(text, true);
+                if (text.length > 2000) {
+                    text = text.substring(0, 2000) + "…";
+                }
+                GLib.warning("compose %s failed for %s: %s", subcommand, path, text);
             }
             string report = "";
             foreach (var part in details) {
-                if (part == "") continue;
+                if (part == "") {
+                    continue;
+                }
                 report = report != "" ? report + " / " + part : part;
-                if (report.length > 450) break;
+                if (report.length > 450) {
+                    break;
+                }
             }
-            if (report.length > 450) report = report.substring (0, 450) + "…";
-            if (report != "") detail = report;
+            if (report.length > 450) {
+                report = report.substring(0, 450) + "…";
+            }
+            if (report != "") {
+                detail = report;
+            }
         }
 
         /*
@@ -183,51 +208,55 @@ namespace Logic {
          */
         public static int runCompose (string path, string[] argv, out string output, string? stdinText, LogLineFunc? onLine) {
             output = "";
-            var full = new StringBuilder ();
+            var full = new GLib.StringBuilder();
             try {
                 GLib.SubprocessFlags flags =
                     GLib.SubprocessFlags.STDOUT_PIPE | GLib.SubprocessFlags.STDERR_MERGE;
-                if (stdinText != null) flags |= GLib.SubprocessFlags.STDIN_PIPE;
-                var launcher = new GLib.SubprocessLauncher (flags);
-                launcher.set_cwd (path);
-                var process = launcher.spawnv (argv);
+                if (stdinText != null) {
+                    flags |= GLib.SubprocessFlags.STDIN_PIPE;
+                }
+                var launcher = new GLib.SubprocessLauncher(flags);
+                launcher.set_cwd(path);
+                var process = launcher.spawnv(argv);
                 if (stdinText != null) {
                     try {
-                        var stdinPipe = process.get_stdin_pipe ();
+                        var stdinPipe = process.get_stdin_pipe();
                         if (stdinPipe != null) {
                             uint8[] bytes = stdinText.data[0:stdinText.length];
-                            stdinPipe.write_all (bytes, null);
-                            stdinPipe.close (null);
+                            stdinPipe.write_all(bytes, null);
+                            stdinPipe.close(null);
                         }
-                    } catch (Error e) {
-                        // The override is best-effort; the run below
-                        // reports the real failure.
+                    } catch (GLib.Error e) {
+                        /*
+                         * The override is best-effort; the run below
+                         * reports the real failure.
+                         */
                     }
                 }
                 try {
-                    var stdoutPipe = process.get_stdout_pipe ();
+                    var stdoutPipe = process.get_stdout_pipe();
                     if (stdoutPipe != null) {
-                        var dis = new GLib.DataInputStream (stdoutPipe);
+                        var dis = new GLib.DataInputStream(stdoutPipe);
                         string? rawLine = null;
-                        while ((rawLine = dis.read_line_utf8 (null)) != null) {
-                            full.append (rawLine + "\n");
-                            string stripped = rawLine.strip ();
+                        while ((rawLine = dis.read_line_utf8(null)) != null) {
+                            full.append(rawLine + "\n");
+                            string stripped = rawLine.strip();
                             if (stripped != "" && onLine != null) {
-                                onLine (stripped);
+                                onLine(stripped);
                             }
                         }
                     }
-                } catch (Error e) {
+                } catch (GLib.Error e) {
                     // A read failure surfaces as a failed run below.
                 }
-                process.wait (null);
-                output = full.str.strip ();
-                return process.get_exit_status ();
-            } catch (Error e) {
-                string message = e.message.strip ();
+                process.wait(null);
+                output = full.str.strip();
+                return process.get_exit_status();
+            } catch (GLib.Error e) {
+                string message = e.message.strip();
                 output = message;
                 if (onLine != null && message != "") {
-                    onLine (message);
+                    onLine(message);
                 }
                 return -1;
             }
@@ -240,23 +269,29 @@ namespace Logic {
          * consecutive duplicates are collapsed.
          */
         public static string composeDetail (string output) {
-            var kept = new List<string> ();
+            var kept = new GLib.List<string>();
             string previous = "";
-            foreach (var raw in output.split ("\n")) {
-                string line = raw.strip ();
-                if (line == "" || line == previous) continue;
+            foreach (var raw in output.split("\n")) {
+                string line = raw.strip();
+                if (line == "" || line == previous) {
+                    continue;
+                }
                 previous = line;
-                kept.append (line);
+                kept.append(line);
             }
-            int total = (int) kept.length ();
-            int start = int.max (0, total - 4);
-            var text = new StringBuilder ();
+            int total = (int) kept.length();
+            int start = int.max(0, total - 4);
+            var text = new GLib.StringBuilder();
             for (int i = start; i < total; i++) {
-                if (text.len > 0) text.append (" ");
-                text.append (kept.nth_data (i));
+                if (text.len > 0) {
+                    text.append(" ");
+                }
+                text.append(kept.nth_data(i));
             }
-            string detail = text.str.strip ();
-            if (detail.length > DETAIL_SNIPPET_MAX) detail = detail.substring (0, DETAIL_SNIPPET_MAX) + "…";
+            string detail = text.str.strip();
+            if (detail.length > DETAIL_SNIPPET_MAX) {
+                detail = detail.substring(0, DETAIL_SNIPPET_MAX) + "…";
+            }
             return detail;
         }
 
@@ -266,14 +301,16 @@ namespace Logic {
          * Never installed as host policy. Returns the path or null.
          */
         public static string? writeSettingsFile (string name, string content) {
-            string path = Environment.get_home_dir () + "/.ComposeDeck/" + name;
+            string path = GLib.Environment.get_home_dir() + "/.ComposeDeck/" + name;
             try {
-                var dir = File.new_for_path (Environment.get_home_dir () + "/.ComposeDeck");
-                if (!dir.query_exists ()) dir.make_directory (null);
-                FileUtils.set_contents (path, content);
+                var dir = GLib.File.new_for_path(GLib.Environment.get_home_dir() + "/.ComposeDeck");
+                if (!dir.query_exists()) {
+                    dir.make_directory(null);
+                }
+                GLib.FileUtils.set_contents(path, content);
                 return path;
-            } catch (Error e) {
-                warning ("Could not write %s: %s".printf (name, e.message));
+            } catch (GLib.Error e) {
+                GLib.warning("Could not write %s: %s".printf(name, e.message));
                 return null;
             }
         }
@@ -290,9 +327,9 @@ namespace Logic {
             string content = "# Generated by ComposeDeck. Registry fallback for short image\n" +
                 "# names, used only for compose runs ComposeDeck spawns when the\n" +
                 "# host policy refuses an unqualified name without a TTY.\n" +
-                "unqualified-search-registries = [\"%s\"]\n".printf (registry) +
+                "unqualified-search-registries = [\"%s\"]\n".printf(registry) +
                 "short-name-mode = \"permissive\"\n";
-            return writeSettingsFile ("registries-fallback.conf", content);
+            return writeSettingsFile("registries-fallback.conf", content);
         }
 
         /*
@@ -327,7 +364,7 @@ namespace Logic {
                 "# user, so bind-mounted project files stay owned by that user.\n" +
                 "[containers]\n" +
                 "userns = \"keep-id\"\n";
-            return writeSettingsFile ("containers.conf", content);
+            return writeSettingsFile("containers.conf", content);
         }
 
         /*
@@ -344,7 +381,9 @@ namespace Logic {
                     break;
                 }
             }
-            if (at < 0) return argv;
+            if (at < 0) {
+                return argv;
+            }
             var extended = new string[argv.length + 2];
             for (int i = 0; i < at; i++) {
                 extended[i] = argv[i];
@@ -357,25 +396,24 @@ namespace Logic {
             return extended;
         }
 
-        
         /*
          * A readable form of the compose invocation for the progress
          * log, without the flatpak-spawn wrapper noise.
          */
         public static string displayComposeCommand (string cli, string subcommand, bool forceRecreate, bool build) {
             if (subcommand == OP_WIPE) {
-                return "%s compose down --remove-orphans --volumes --rmi all".printf (cli);
+                return "%s compose down --remove-orphans --volumes --rmi all".printf(cli);
             }
             if (subcommand == OP_DOWN) {
-                return "%s compose down --remove-orphans".printf (cli);
+                return "%s compose down --remove-orphans".printf(cli);
             }
             if (build) {
-                return "%s compose up -d --force-recreate --build".printf (cli);
+                return "%s compose up -d --force-recreate --build".printf(cli);
             }
             if (forceRecreate) {
-                return "%s compose up -d --force-recreate".printf (cli);
+                return "%s compose up -d --force-recreate".printf(cli);
             }
-            return "%s compose up -d".printf (cli);
+            return "%s compose up -d".printf(cli);
         }
 
         /*
@@ -385,23 +423,29 @@ namespace Logic {
          */
         public static string[] composeArgv (string cliName, string directoryArg, string filePath, string[] tail) {
             var argv = new string[] { "flatpak-spawn", "--host", directoryArg, cliName, "compose", "-f", filePath };
-            foreach (var arg in tail) argv += arg;
+            foreach (var arg in tail) {
+                argv += arg;
+            }
             return argv;
         }
 
         public static bool runComposeCommand (string path, string subcommand, bool forceRecreate, bool build, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            string? filePath = ComposeYaml.composeFilePath (path);
+            string? filePath = ComposeYaml.composeFilePath(path);
             if (filePath == null) {
-                if (onLine != null) onLine ("No compose file found.");
+                if (onLine != null) {
+                    onLine("No compose file found.");
+                }
                 return false;
             }
-            if (!ComposeService.ensureService ()) {
-                if (onLine != null) onLine ("No container engine reachable.");
+            if (!ComposeService.ensureService()) {
+                if (onLine != null) {
+                    onLine("No container engine reachable.");
+                }
                 return false;
             }
 
-            ContainerEngine engine = ComposeService.activeEngineType ();
+            ContainerEngine engine = ComposeService.activeEngineType();
             string cli;
             string fallbackCli;
             if (engine == ContainerEngine.PODMAN) {
@@ -415,31 +459,35 @@ namespace Logic {
             }
 
             string directoryArg = "--directory=" + path;
-            string[] tail = composeTail (subcommand, forceRecreate, build);
-            string[] primary = composeArgv (cli, directoryArg, filePath, tail);
-            string[] fallback = composeArgv (fallbackCli, directoryArg, filePath, tail);
+            string[] tail = composeTail(subcommand, forceRecreate, build);
+            string[] primary = composeArgv(cli, directoryArg, filePath, tail);
+            string[] fallback = composeArgv(fallbackCli, directoryArg, filePath, tail);
 
             string? overrideStdin;
-            applyPodmanScope (path, ref primary, ref fallback, out overrideStdin);
+            applyPodmanScope(path, ref primary, ref fallback, out overrideStdin);
             if (onLine != null) {
-                onLine ("$ %s".printf (displayComposeCommand (cli, subcommand, forceRecreate, build)));
+                onLine("$ %s".printf(displayComposeCommand(cli, subcommand, forceRecreate, build)));
             }
-            var details = new List<string> ();
+            var details = new GLib.List<string>();
             string primaryOutput;
             string fallbackOutput;
-            if (runWithFallback (path, primary, fallback, cli, fallbackCli, overrideStdin, onLine, out primaryOutput, out fallbackOutput, details)) return true;
+            if (runWithFallback(path, primary, fallback, cli, fallbackCli, overrideStdin, onLine, out primaryOutput, out fallbackOutput, details)) {
+                return true;
+            }
 
             string retryPrimaryOutput;
             string retryFallbackOutput;
-            if (tryShortNameFallback (path, primary, fallback, overrideStdin, primaryOutput, fallbackOutput, onLine, details, out retryPrimaryOutput, out retryFallbackOutput)) return true;
+            if (tryShortNameFallback(path, primary, fallback, overrideStdin, primaryOutput, fallbackOutput, onLine, details, out retryPrimaryOutput, out retryFallbackOutput)) {
+                return true;
+            }
 
-            finishWithFailure (subcommand, path, primaryOutput, fallbackOutput, retryPrimaryOutput, retryFallbackOutput, details, out detail);
+            finishWithFailure(subcommand, path, primaryOutput, fallbackOutput, retryPrimaryOutput, retryFallbackOutput, details, out detail);
             return false;
         }
 
         public static bool composeUp (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            return runComposeCommand (path, OP_UP, false, false, out detail, onLine);
+            return runComposeCommand(path, OP_UP, false, false, out detail, onLine);
         }
 
         /*
@@ -449,7 +497,7 @@ namespace Logic {
          */
         public static bool composeRecreate (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            return runComposeCommand (path, OP_UP, true, false, out detail, onLine);
+            return runComposeCommand(path, OP_UP, true, false, out detail, onLine);
         }
 
         /*
@@ -458,7 +506,7 @@ namespace Logic {
          */
         public static bool composeRebuild (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            return runComposeCommand (path, OP_UP, true, true, out detail, onLine);
+            return runComposeCommand(path, OP_UP, true, true, out detail, onLine);
         }
 
         /*
@@ -467,7 +515,7 @@ namespace Logic {
          */
         public static bool composeDown (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            return runComposeCommand (path, OP_DOWN, false, false, out detail, onLine);
+            return runComposeCommand(path, OP_DOWN, false, false, out detail, onLine);
         }
 
         /*
@@ -478,7 +526,7 @@ namespace Logic {
          */
         public static bool composeWipe (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            return runComposeCommand (path, OP_WIPE, false, false, out detail, onLine);
+            return runComposeCommand(path, OP_WIPE, false, false, out detail, onLine);
         }
 
         /*
@@ -487,13 +535,13 @@ namespace Logic {
          */
         public static bool composeTeardown (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            if (!runComposeCommand (path, OP_DOWN, false, false, out detail, onLine)) {
+            if (!runComposeCommand(path, OP_DOWN, false, false, out detail, onLine)) {
                 return false;
             }
             if (onLine != null) {
-                onLine ("Teardown complete, starting again…");
+                onLine("Teardown complete, starting again…");
             }
-            return composeUp (path, out detail, onLine);
+            return composeUp(path, out detail, onLine);
         }
     }
 }

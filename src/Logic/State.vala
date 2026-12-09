@@ -1,5 +1,3 @@
-using GLib;
-using Json;
 
 namespace Logic {
     public class State : GLib.Object {
@@ -22,7 +20,7 @@ namespace Logic {
         public int windowWidth = DEFAULT_WINDOW_WIDTH;
         public int windowHeight = DEFAULT_WINDOW_HEIGHT;
         public string webAppBrowser = "";
-        public GLib.List<string> pinnedApps = new GLib.List<string> ();
+        public GLib.List<string> pinnedApps = new GLib.List<string>();
 
         private const string SETTINGS_DIR = ".ComposeDeck";
         private const string SETTINGS_FILE = "settings.jsonc";
@@ -34,7 +32,7 @@ namespace Logic {
         public State () {
             this.apps = new GLib.List<ComposeApp>();
             this.selectedApp = null;
-            string home = Environment.get_home_dir();
+            string home = GLib.Environment.get_home_dir();
             this.appsDir = home + "/Apps";
             this.loadSettings();
         }
@@ -52,7 +50,7 @@ namespace Logic {
          * same failure is only surfaced once.
          */
         public string? consumeActionError () {
-            return this.consumeAndClear (ref this.actionError);
+            return this.consumeAndClear(ref this.actionError);
         }
 
         /*
@@ -60,62 +58,76 @@ namespace Logic {
          * same message is only surfaced once.
          */
         public string? consumeActionSuccess () {
-            return this.consumeAndClear (ref this.actionSuccess);
+            return this.consumeAndClear(ref this.actionSuccess);
         }
 
         public bool isPinned (string name) {
             foreach (var pinned in this.pinnedApps) {
-                if (pinned == name) return true;
+                if (pinned == name) {
+                    return true;
+                }
             }
             return false;
         }
 
         public void togglePin (string name) {
-            if (this.isPinned (name)) {
-                var updated = new GLib.List<string> ();
+            if (this.isPinned(name)) {
+                var updated = new GLib.List<string>();
                 foreach (var pinned in this.pinnedApps) {
-                    if (pinned != name) updated.append (pinned);
+                    if (pinned != name) {
+                        updated.append(pinned);
+                    }
                 }
                 this.pinnedApps = (owned) updated;
             } else {
-                this.pinnedApps.append (name);
+                this.pinnedApps.append(name);
             }
-            this.saveSettings ();
+            this.saveSettings();
         }
 
         private string settings_path () {
-            string home = Environment.get_home_dir();
+            string home = GLib.Environment.get_home_dir();
             return home + "/" + SETTINGS_DIR + "/" + SETTINGS_FILE;
         }
 
         private void ensureSettingsDir () {
-            string dir = GLib.Path.get_dirname (this.settings_path ());
-            if (GLib.File.new_for_path (dir).query_exists ()) return;
+            string dir = GLib.Path.get_dirname(this.settings_path());
+            if (GLib.File.new_for_path(dir).query_exists()) {
+                return;
+            }
             try {
-                GLib.File.new_for_path (dir).make_directory_with_parents ();
-            } catch (Error e) {
-                warning ("Could not create settings dir: %s".printf (e.message));
+                GLib.File.new_for_path(dir).make_directory_with_parents();
+            } catch (GLib.Error e) {
+                GLib.warning("Could not create settings dir: %s".printf(e.message));
             }
         }
 
         public void loadSettings () {
             var file = GLib.File.new_for_path(this.settings_path());
-            if (!file.query_exists()) return;
-            string? contents = Logic.FileUtil.readText (this.settings_path ());
-            if (contents == null) return;
+            if (!file.query_exists()) {
+                return;
+            }
+            string? contents = FileUtil.readText(this.settings_path());
+            if (contents == null) {
+                return;
+            }
             try {
-                string text = ComposeDeck.stripJsoncComments (contents);
+                string text = ComposeDeck.stripJsoncComments(contents);
                 var parser = new Json.Parser();
                 parser.load_from_data(text, -1);
                 var root = parser.get_root();
                 var obj = root != null ? root.get_object() : null;
-                if (obj == null) return;
+                if (obj == null) {
+                    return;
+                }
                 if (obj.has_member("appsDir")) {
                     this.appsDir = obj.get_string_member("appsDir");
                 }
                 if (obj.has_member("refreshInterval")) {
                     this.refreshInterval = (int) obj.get_int_member("refreshInterval");
-                    if (this.refreshInterval < 1) this.refreshInterval = DEFAULT_REFRESH_INTERVAL;
+                    if (this.refreshInterval < 1) {
+                        this.refreshInterval = DEFAULT_REFRESH_INTERVAL;
+                    }
                 }
                 if (obj.has_member("pinnedFirst")) {
                     this.pinnedFirst = obj.get_boolean_member("pinnedFirst");
@@ -136,8 +148,8 @@ namespace Logic {
                     }
                 }
                 if (obj.has_member("shortNameFallback")) {
-                    string fallback = obj.get_string_member("shortNameFallback").strip ().down ();
-                    if (fallback == "" || ComposeService.isRegistryHost (fallback)) {
+                    string fallback = obj.get_string_member("shortNameFallback").strip().down();
+                    if (fallback == "" || ComposeService.isRegistryHost(fallback)) {
                         this.shortNameFallback = fallback;
                     }
                 }
@@ -147,16 +159,16 @@ namespace Logic {
                 if (obj.has_member("pinned")) {
                     var pinnedArray = obj.get_array_member("pinned");
                     for (int i = 0; i < pinnedArray.get_length(); i++) {
-                        this.pinnedApps.append (pinnedArray.get_string_element (i));
+                        this.pinnedApps.append(pinnedArray.get_string_element(i));
                     }
                 }
-            } catch (Error e) {
-                warning ("Ignoring malformed settings: %s".printf (e.message));
+            } catch (GLib.Error e) {
+                GLib.warning("Ignoring malformed settings: %s".printf(e.message));
             }
         }
 
         public void saveSettings () {
-            this.ensureSettingsDir ();
+            this.ensureSettingsDir();
             var builder = new Json.Builder();
             builder.begin_object();
             builder.set_member_name("appsDir");
@@ -189,8 +201,8 @@ namespace Logic {
             size_t len;
             string json = generator.to_data(out len);
             string? error;
-            if (!Logic.FileUtil.writeText (this.settings_path (), json, out error)) {
-                warning ("Could not save settings: %s".printf (error ?? "unknown error"));
+            if (!FileUtil.writeText(this.settings_path(), json, out error)) {
+                GLib.warning("Could not save settings: %s".printf(error ?? "unknown error"));
             }
         }
 
@@ -208,18 +220,20 @@ namespace Logic {
             } else {
                 this.actionLog += "\n" + line;
             }
-            // Keep the buffer bounded so a chatty compose run cannot
-            // grow it without limit; keep the tail the user reads.
+            /*
+             * Keep the buffer bounded so a chatty compose run cannot
+             * grow it without limit; keep the tail the user reads.
+             */
             if (this.actionLog.length > LOG_MAX_CHARS) {
                 int cut = this.actionLog.length - LOG_MAX_CHARS;
-                int nl = this.actionLog.index_of ("\n", cut);
+                int nl = this.actionLog.index_of("\n", cut);
                 if (nl >= 0) {
-                    this.actionLog = this.actionLog.substring (nl + 1);
+                    this.actionLog = this.actionLog.substring(nl + 1);
                 } else {
-                    this.actionLog = this.actionLog.substring (cut);
+                    this.actionLog = this.actionLog.substring(cut);
                 }
             }
-            this.action_log_changed ();
+            this.action_log_changed();
         }
 
         public void clearActionLog () {
@@ -227,7 +241,6 @@ namespace Logic {
             this.actionApp = "";
             this.actionLog = "";
         }
-
 
     }
 }

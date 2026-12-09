@@ -15,12 +15,16 @@ namespace Logic {
          * a usable TCP port.
          */
         public static int parsePort (string value) {
-            string text = value.strip ();
-            if (text == "" || text.length > 5) return 0;
-            for (int i = 0; i < text.length; i++) {
-                if (text[i] < '0' || text[i] > '9') return 0;
+            string text = value.strip();
+            if (text == "" || text.length > 5) {
+                return 0;
             }
-            int port = int.parse (text);
+            for (int i = 0; i < text.length; i++) {
+                if (text[i] < '0' || text[i] > '9') {
+                    return 0;
+                }
+            }
+            int port = int.parse(text);
             return (port > 0 && port <= PORT_MAX) ? port : 0;
         }
 
@@ -29,11 +33,15 @@ namespace Logic {
          * convention of defaulting host ports to their container port
          * makes this try the container port first on a fresh install.
          */
-        public static string findFreePort (int desired, HashTable<string, bool> taken) {
+        public static string findFreePort (int desired, GLib.HashTable<string, bool> taken) {
             for (int port = desired; port <= PORT_MAX && port < desired + PORT_SCAN_RANGE; port++) {
-                string text = port.to_string ();
-                if (taken.contains (text)) continue;
-                if (tcpPortOpen ((uint) port)) continue;
+                string text = port.to_string();
+                if (taken.contains(text)) {
+                    continue;
+                }
+                if (tcpPortOpen((uint) port)) {
+                    continue;
+                }
                 return text;
             }
             return "";
@@ -45,21 +53,23 @@ namespace Logic {
          * on all interfaces, both of which answer loopback connects.
          */
         private static bool tcpPortOpen (uint port) {
-            if (port == 0 || port > PORT_MAX) return false;
+            if (port == 0 || port > PORT_MAX) {
+                return false;
+            }
             try {
-                var target = new GLib.InetSocketAddress (
-                    new GLib.InetAddress.loopback (GLib.SocketFamily.IPV4), (uint16) port);
-                var socket = new GLib.Socket (
+                var target = new GLib.InetSocketAddress(
+                    new GLib.InetAddress.loopback(GLib.SocketFamily.IPV4), (uint16) port);
+                var socket = new GLib.Socket(
                     GLib.SocketFamily.IPV4, GLib.SocketType.STREAM, GLib.SocketProtocol.TCP);
-                socket.set_timeout (2);
-                bool connected = socket.connect (target, null);
+                socket.set_timeout(2);
+                bool connected = socket.connect(target, null);
                 try {
-                    socket.close ();
-                } catch (Error e) {
+                    socket.close();
+                } catch (GLib.Error e) {
                     // Already closed.
                 }
                 return connected;
-            } catch (Error e) {
+            } catch (GLib.Error e) {
                 // Refused or unreachable: treat as free.
                 return false;
             }
@@ -71,9 +81,11 @@ namespace Logic {
          */
         public static bool appHasPortVars (ComposeApp app) {
             string? error;
-            var document = Logic.EnvDocument.load (Logic.EnvDocument.envPath (app.path), out error);
-            foreach (var line in document.entries ()) {
-                if (line.key.has_prefix (PORT_PREFIX)) return true;
+            var document = EnvDocument.load(EnvDocument.envPath(app.path), out error);
+            foreach (var line in document.entries()) {
+                if (line.key.has_prefix(PORT_PREFIX)) {
+                    return true;
+                }
             }
             return false;
         }
@@ -83,21 +95,23 @@ namespace Logic {
          * ports their containers still claim. Stopped containers
          * count too: they can be restarted later.
          */
-        public static HashTable<string, bool> collectTakenPorts (GLib.List<ComposeApp> apps, string appPath) {
-            var taken = new HashTable<string, bool> (str_hash, str_equal);
+        public static GLib.HashTable<string, bool> collectTakenPorts (GLib.List<ComposeApp> apps, string appPath) {
+            var taken = new GLib.HashTable<string, bool>(GLib.str_hash, GLib.str_equal);
             foreach (var other in apps) {
-                if (other.path == appPath) continue;
+                if (other.path == appPath) {
+                    continue;
+                }
                 string? loadError;
-                var otherEnv = Logic.EnvDocument.load (Logic.EnvDocument.envPath (other.path), out loadError);
-                foreach (var line in otherEnv.entries ()) {
-                    if (line.key.has_prefix (PORT_PREFIX) && parsePort (line.value) > 0) {
-                        taken.insert (line.value.strip (), true);
+                var otherEnv = EnvDocument.load(EnvDocument.envPath(other.path), out loadError);
+                foreach (var line in otherEnv.entries()) {
+                    if (line.key.has_prefix(PORT_PREFIX) && parsePort(line.value) > 0) {
+                        taken.insert(line.value.strip(), true);
                     }
                 }
                 foreach (var svc in other.services) {
                     foreach (var published in svc.ports) {
                         if (published.publicPort > 0) {
-                            taken.insert (published.publicPort.to_string (), true);
+                            taken.insert(published.publicPort.to_string(), true);
                         }
                     }
                 }
@@ -110,13 +124,15 @@ namespace Logic {
          * replaces these containers, so they are not conflicts. Stopped
          * containers hold nothing and must not block a move.
          */
-        public static HashTable<string, bool> ownLivePorts (ComposeApp app) {
-            var ownLive = new HashTable<string, bool> (str_hash, str_equal);
+        public static GLib.HashTable<string, bool> ownLivePorts (ComposeApp app) {
+            var ownLive = new GLib.HashTable<string, bool>(GLib.str_hash, GLib.str_equal);
             foreach (var svc in app.services) {
-                if (!svc.running) continue;
+                if (!svc.running) {
+                    continue;
+                }
                 foreach (var published in svc.ports) {
                     if (published.publicPort > 0) {
-                        ownLive.insert (published.publicPort.to_string (), true);
+                        ownLive.insert(published.publicPort.to_string(), true);
                     }
                 }
             }
@@ -128,13 +144,13 @@ namespace Logic {
          * any example file; desired values come from the app's own
          * .env file.
          */
-        public static GLib.List<string> portKeys (Logic.EnvDocument document) {
-            var keys = new GLib.List<string> ();
-            var seen = new HashTable<string, bool> (str_hash, str_equal);
-            foreach (var line in document.entries ()) {
-                if (line.key.has_prefix (PORT_PREFIX) && !seen.contains (line.key)) {
-                    seen.insert (line.key, true);
-                    keys.append (line.key);
+        public static GLib.List<string> portKeys (EnvDocument document) {
+            var keys = new GLib.List<string>();
+            var seen = new GLib.HashTable<string, bool>(GLib.str_hash, GLib.str_equal);
+            foreach (var line in document.entries()) {
+                if (line.key.has_prefix(PORT_PREFIX) && !seen.contains(line.key)) {
+                    seen.insert(line.key, true);
+                    keys.append(line.key);
                 }
             }
             return keys;
@@ -145,30 +161,34 @@ namespace Logic {
          * as KEY=value strings and whether anything changed; error
          * names the first key with no free port.
          */
-        public static bool assignPorts (Logic.EnvDocument document, GLib.List<string> keys, HashTable<string, bool> taken, HashTable<string, bool> ownLive, out GLib.List<string> assigned, out string? error) {
-            assigned = new GLib.List<string> ();
+        public static bool assignPorts (EnvDocument document, GLib.List<string> keys, GLib.HashTable<string, bool> taken, GLib.HashTable<string, bool> ownLive, out GLib.List<string> assigned, out string? error) {
+            assigned = new GLib.List<string>();
             error = null;
             bool changed = false;
             foreach (var key in keys) {
-                var existing = document.entryFor (key);
-                if (existing == null) continue;
-                if (parsePort (existing.value) <= 0) continue;
-                string desired = existing.value.strip ();
+                var existing = document.entryFor(key);
+                if (existing == null) {
+                    continue;
+                }
+                if (parsePort(existing.value) <= 0) {
+                    continue;
+                }
+                string desired = existing.value.strip();
                 string final = desired;
-                if (!ownLive.contains (desired) &&
-                    (taken.contains (desired) || tcpPortOpen ((uint) int.parse (desired)))) {
-                    final = findFreePort (int.parse (desired), taken);
+                if (!ownLive.contains(desired) &&
+                    (taken.contains(desired) || tcpPortOpen((uint) int.parse(desired)))) {
+                    final = findFreePort(int.parse(desired), taken);
                     if (final == "") {
-                        error = "No free port found for %s.".printf (key);
+                        error = "No free port found for %s.".printf(key);
                         return changed;
                     }
                 }
-                taken.insert (final, true);
-                if (existing.value.strip () != final) {
+                taken.insert(final, true);
+                if (existing.value.strip() != final) {
                     existing.value = final;
                     existing.dirty = true;
                     changed = true;
-                    assigned.append ("%s=%s".printf (key, final));
+                    assigned.append("%s=%s".printf(key, final));
                 }
             }
             return changed;

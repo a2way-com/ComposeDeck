@@ -1,7 +1,3 @@
-using Gtk;
-using Adw;
-using GLib;
-using Logic;
 
 namespace Views {
     /*
@@ -27,78 +23,80 @@ namespace Views {
 
         private Logic.ComposeApp app;
         private Logic.EnvDocument document;
-        private List<Views.EnvVariableRow> rows = new List<Views.EnvVariableRow> ();
+        private GLib.List<Views.EnvVariableRow> rows = new GLib.List<Views.EnvVariableRow>();
         private string[] exampleKeys = {};
         private string[] exampleValues = {};
         private string[] exampleComments = {};
 
         public EnvironmentEditor (Logic.ComposeApp app) {
             this.app = app;
-            this.windowTitle.set_subtitle (app.name);
+            this.windowTitle.set_subtitle(app.name);
 
-            string path = Logic.EnvDocument.envPath (app.path);
-            this.fileLabel.set_text (path);
+            string path = Logic.EnvDocument.envPath(app.path);
+            this.fileLabel.set_text(path);
 
             string? error;
-            this.document = Logic.EnvDocument.load (path, out error);
+            this.document = Logic.EnvDocument.load(path, out error);
             if (error != null) {
-                this.toastOverlay.add_toast (
-                    new Adw.Toast ("Could not read .env: %s".printf (error)));
+                this.toastOverlay.add_toast(
+                    new Adw.Toast("Could not read .env: %s".printf(error)));
             }
 
-            this.cancelButton.clicked.connect (() => this.close ());
-            this.saveButton.clicked.connect (this.onSaveClicked);
-            this.addButton.clicked.connect (this.onAddClicked);
-            this.exampleAddButton.clicked.connect (this.onExampleAddClicked);
-            this.exampleDropDown.notify["selected"].connect (this.updateExampleComment);
+            this.cancelButton.clicked.connect(() => this.close());
+            this.saveButton.clicked.connect(this.onSaveClicked);
+            this.addButton.clicked.connect(this.onAddClicked);
+            this.exampleAddButton.clicked.connect(this.onExampleAddClicked);
+            this.exampleDropDown.notify["selected"].connect(this.updateExampleComment);
 
             bool hasContainers = this.app.hasContainers;
             bool running = app.runningCount > 0;
-            this.applyCheck.set_visible (hasContainers);
-            this.applyCheck.set_active (running);
-            this.applyCheck.set_tooltip_text (
+            this.applyCheck.set_visible(hasContainers);
+            this.applyCheck.set_active(running);
+            this.applyCheck.set_tooltip_text(
                 "Runs compose up with --force-recreate, which recreates the containers and starts the app if it is stopped.");
 
-            var entries = this.document.entries ();
-            entries.sort ((a, b) => {
-                int comparison = strcmp (a.key.up (), b.key.up ());
-                if (comparison != 0) return comparison;
-                return strcmp (a.key, b.key);
+            var entries = this.document.entries();
+            entries.sort((a, b) => {
+                int comparison = strcmp(a.key.up(), b.key.up());
+                if (comparison != 0) {
+                    return comparison;
+                }
+                return strcmp(a.key, b.key);
             });
             foreach (var line in entries) {
-                this.appendRow (line);
+                this.appendRow(line);
             }
-            this.updateEmptyState ();
-            this.refreshExampleSuggestions ();
+            this.updateEmptyState();
+            this.refreshExampleSuggestions();
         }
 
         private Views.EnvVariableRow appendRow (Logic.EnvLine line) {
-            var row = new Views.EnvVariableRow (line, this.document.commentFor (line));
-            row.remove_requested.connect (() => this.onRemoveRequested (row));
-            this.variableList.append (row);
-            this.rows.append (row);
+            var row = new Views.EnvVariableRow(line, this.document.commentFor(line));
+            row.remove_requested.connect(() => this.onRemoveRequested(row));
+            this.variableList.append(row);
+            this.rows.append(row);
             return row;
         }
 
         private void onRemoveRequested (Views.EnvVariableRow row) {
-            this.variableList.remove (row);
-            this.rows.remove (row);
-            this.document.removeEntry (row.line);
-            this.updateEmptyState ();
-            this.refreshExampleSuggestions ();
+            this.variableList.remove(row);
+            this.rows.remove(row);
+            this.document.removeEntry(row.line);
+            this.updateEmptyState();
+            this.refreshExampleSuggestions();
         }
 
         private void onAddClicked () {
-            if (!this.commitRows ()) {
-                this.toastOverlay.add_toast (new Adw.Toast ("Fix the highlighted names first."));
+            if (!this.commitRows()) {
+                this.toastOverlay.add_toast(new Adw.Toast("Fix the highlighted names first."));
                 return;
             }
 
-            var line = this.document.appendEntry ("", "");
-            var row = this.appendRow (line);
-            this.updateEmptyState ();
-            this.refreshExampleSuggestions ();
-            row.grabKeyFocus ();
+            var line = this.document.appendEntry("", "");
+            var row = this.appendRow(line);
+            this.updateEmptyState();
+            this.refreshExampleSuggestions();
+            row.grabKeyFocus();
         }
 
         /*
@@ -111,28 +109,28 @@ namespace Views {
             this.exampleValues = {};
             this.exampleComments = {};
 
-            string examplePath = Logic.EnvDocument.examplePath (this.app.path);
-            if (GLib.File.new_for_path (examplePath).query_exists ()) {
+            string examplePath = Logic.EnvDocument.examplePath(this.app.path);
+            if (GLib.File.new_for_path(examplePath).query_exists()) {
                 string? loadError;
-                var example = Logic.EnvDocument.load (examplePath, out loadError);
+                var example = Logic.EnvDocument.load(examplePath, out loadError);
                 if (loadError == null) {
-                    foreach (var line in this.document.missingComparedTo (example)) {
+                    foreach (var line in this.document.missingComparedTo(example)) {
                         this.exampleKeys += line.key;
                         this.exampleValues += line.value;
-                        this.exampleComments += example.commentRawsFor (line);
+                        this.exampleComments += example.commentRawsFor(line);
                     }
                 }
             }
 
             if (this.exampleKeys.length == 0) {
-                this.exampleBox.set_visible (false);
+                this.exampleBox.set_visible(false);
                 return;
             }
 
-            this.exampleDropDown.set_model (this.buildExampleLabelModel ());
-            this.exampleDropDown.set_selected (0);
-            this.exampleBox.set_visible (true);
-            this.updateExampleComment ();
+            this.exampleDropDown.set_model(this.buildExampleLabelModel());
+            this.exampleDropDown.set_selected(0);
+            this.exampleBox.set_visible(true);
+            this.updateExampleComment();
         }
 
         /*
@@ -140,14 +138,14 @@ namespace Views {
          * truncated so the dropdown stays readable.
          */
         private Gtk.StringList buildExampleLabelModel () {
-            var labelModel = new Gtk.StringList (null);
+            var labelModel = new Gtk.StringList(null);
             for (int i = 0; i < this.exampleKeys.length; i++) {
-                string preview = this.exampleValues[i].strip ();
+                string preview = this.exampleValues[i].strip();
                 if (preview.length > 40) {
-                    preview = preview.substring (0, 40) + "…";
+                    preview = preview.substring(0, 40) + "…";
                 }
-                labelModel.append (preview != ""
-                    ? "%s — %s".printf (this.exampleKeys[i], preview)
+                labelModel.append(preview != ""
+                    ? "%s — %s".printf(this.exampleKeys[i], preview)
                     : this.exampleKeys[i]);
             }
             return labelModel;
@@ -158,22 +156,24 @@ namespace Views {
          * so multi-line explanations read the same as in the file.
          */
         private void updateExampleComment () {
-            int index = (int) this.exampleDropDown.get_selected ();
+            int index = (int) this.exampleDropDown.get_selected();
             string display = "";
             if (index >= 0 && index < this.exampleComments.length) {
-                var text = new StringBuilder ();
-                foreach (var raw in this.exampleComments[index].split ("\n")) {
-                    string stripped = raw.strip ();
-                    if (stripped.has_prefix ("#")) {
-                        stripped = stripped.substring (1).strip ();
+                var text = new GLib.StringBuilder();
+                foreach (var raw in this.exampleComments[index].split("\n")) {
+                    string stripped = raw.strip();
+                    if (stripped.has_prefix("#")) {
+                        stripped = stripped.substring(1).strip();
                     }
-                    if (text.len > 0) text.append_c ('\n');
-                    text.append (stripped);
+                    if (text.len > 0) {
+                        text.append_c('\n');
+                    }
+                    text.append(stripped);
                 }
-                display = text.str.strip ();
+                display = text.str.strip();
             }
-            this.exampleCommentLabel.set_text (display);
-            this.exampleCommentLabel.set_visible (display != "");
+            this.exampleCommentLabel.set_text(display);
+            this.exampleCommentLabel.set_visible(display != "");
         }
 
         /*
@@ -181,29 +181,31 @@ namespace Views {
          * and comment block.
          */
         private void onExampleAddClicked () {
-            if (!this.commitRows ()) {
-                this.toastOverlay.add_toast (new Adw.Toast ("Fix the highlighted names first."));
+            if (!this.commitRows()) {
+                this.toastOverlay.add_toast(new Adw.Toast("Fix the highlighted names first."));
                 return;
             }
 
-            int index = (int) this.exampleDropDown.get_selected ();
-            if (index < 0 || index >= this.exampleKeys.length) return;
+            int index = (int) this.exampleDropDown.get_selected();
+            if (index < 0 || index >= this.exampleKeys.length) {
+                return;
+            }
             string key = this.exampleKeys[index];
-            if (this.document.entryFor (key) != null) {
-                this.toastOverlay.add_toast (
-                    new Adw.Toast ("%s is already added.".printf (key)));
-                this.refreshExampleSuggestions ();
+            if (this.document.entryFor(key) != null) {
+                this.toastOverlay.add_toast(
+                    new Adw.Toast("%s is already added.".printf(key)));
+                this.refreshExampleSuggestions();
                 return;
             }
 
             string[] commentRaws = {};
             if (index < this.exampleComments.length && this.exampleComments[index] != "") {
-                commentRaws = this.exampleComments[index].split ("\n");
+                commentRaws = this.exampleComments[index].split("\n");
             }
-            var line = this.document.appendEntryWithComments (key, this.exampleValues[index], commentRaws);
-            this.appendRow (line);
-            this.updateEmptyState ();
-            this.refreshExampleSuggestions ();
+            var line = this.document.appendEntryWithComments(key, this.exampleValues[index], commentRaws);
+            this.appendRow(line);
+            this.updateEmptyState();
+            this.refreshExampleSuggestions();
         }
 
         /*
@@ -212,25 +214,25 @@ namespace Views {
          * bad rows for the user to fix.
          */
         private bool validateRows () {
-            var seen = new GLib.HashTable<string, bool> (str_hash, str_equal);
+            var seen = new GLib.HashTable<string, bool>(GLib.str_hash, GLib.str_equal);
             bool allValid = true;
 
             foreach (var row in this.rows) {
-                string key = row.keyText ();
-                bool valid = Logic.EnvDocument.isValidKey (key) && !seen.contains (key);
-                row.setInvalid (!valid);
+                string key = row.keyText();
+                bool valid = Logic.EnvDocument.isValidKey(key) && !seen.contains(key);
+                row.setInvalid(!valid);
                 if (!valid) {
                     allValid = false;
                     continue;
                 }
-                seen.insert (key, true);
+                seen.insert(key, true);
             }
             return allValid;
         }
 
         private void commitValidatedRows () {
             foreach (var row in this.rows) {
-                row.commit ();
+                row.commit();
             }
         }
 
@@ -239,36 +241,38 @@ namespace Views {
          * key is a valid, unique variable name.
          */
         private bool commitRows () {
-            if (!this.validateRows ()) return false;
-            this.commitValidatedRows ();
+            if (!this.validateRows()) {
+                return false;
+            }
+            this.commitValidatedRows();
             return true;
         }
 
         private void updateEmptyState () {
-            this.emptyLabel.set_visible (this.rows.length () == 0);
-            this.variableList.set_visible (this.rows.length () > 0);
+            this.emptyLabel.set_visible(this.rows.length() == 0);
+            this.variableList.set_visible(this.rows.length() > 0);
         }
 
         private void onSaveClicked () {
-            if (!this.commitRows ()) {
-                this.toastOverlay.add_toast (
-                    new Adw.Toast ("Give every variable a unique name."));
+            if (!this.commitRows()) {
+                this.toastOverlay.add_toast(
+                    new Adw.Toast("Give every variable a unique name."));
                 return;
             }
 
-            bool recreate = this.applyCheck.get_visible () && this.applyCheck.get_active ();
-            if (!Logic.ComposeDeck.saveEnvDocument (this.app, this.document)) {
+            bool recreate = this.applyCheck.get_visible() && this.applyCheck.get_active();
+            if (!Logic.ComposeDeck.saveEnvDocument(this.app, this.document)) {
                 return;
             }
 
             if (recreate) {
-                Logic.ComposeDeck.recreateApp (this.app);
+                Logic.ComposeDeck.recreateApp(this.app);
             } else {
-                var state = Logic.Application.getState ();
+                var state = Logic.Application.getState();
                 state.actionSuccess = "Environment saved.";
-                state.changed ();
+                state.changed();
             }
-            this.close ();
+            this.close();
         }
     }
 }

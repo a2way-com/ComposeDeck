@@ -1,4 +1,3 @@
-using GLib;
 
 namespace Logic {
     /*

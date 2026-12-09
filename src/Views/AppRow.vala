@@ -1,5 +1,3 @@
-using Gtk;
-using GLib;
 using Logic;
 
 namespace Views {
@@ -19,12 +17,12 @@ namespace Views {
         public AppRow (ComposeApp app) {
             this.app = app;
 
-            string dotColor = Logic.AppStatus.dotColorForCounts (app.serviceCount, app.runningCount);
+            string dotColor = Logic.AppStatus.dotColorForCounts(app.serviceCount, app.runningCount);
             string indicatorText = "●";
             this.indicator.set_markup("<span foreground='%s' size='large'>%s</span>".printf(dotColor, indicatorText));
             this.nameLabel.set_text(this.app.name);
 
-            string subtitle = Logic.AppStatus.labelForCounts (app.serviceCount, app.runningCount);
+            string subtitle = Logic.AppStatus.labelForCounts(app.serviceCount, app.runningCount);
             this.nameLabel.set_tooltip_text(subtitle);
         }
 

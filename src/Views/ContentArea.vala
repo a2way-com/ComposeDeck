@@ -1,7 +1,3 @@
-using Gtk;
-using Adw;
-using GLib;
-using Logic;
 
 namespace Views {
     /*
@@ -45,7 +41,6 @@ namespace Views {
             }
             this.contentTitle.title = selected.name;
         }
-
 
     }
 }

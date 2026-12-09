@@ -1,4 +1,3 @@
-using GLib;
 
 namespace Logic {
     /*
@@ -32,7 +31,7 @@ namespace Logic {
             }
             string prefix = this.exported ? "export " : "";
             return prefix + this.key + "=" +
-                EnvDocument.encodeValue (this.value, this.quote) + this.inlineComment;
+                EnvDocument.encodeValue(this.value, this.quote) + this.inlineComment;
         }
     }
 
@@ -41,7 +40,7 @@ namespace Logic {
      * kept verbatim so comments, ordering, and quoting survive a save.
      */
     public class EnvDocument : GLib.Object {
-        public GLib.List<EnvLine> lines = new GLib.List<EnvLine> ();
+        public GLib.List<EnvLine> lines = new GLib.List<EnvLine>();
 
         public static string envPath (string appPath) {
             return appPath + "/.env";
@@ -57,41 +56,45 @@ namespace Logic {
 
         public static EnvDocument load (string path, out string? error) {
             error = null;
-            var document = new EnvDocument ();
-            var file = GLib.File.new_for_path (path);
-            if (!file.query_exists ()) return document;
-
-            string text;
-            if (!Logic.FileUtil.readTextWithError (path, out text, out error)) {
+            var document = new EnvDocument();
+            var file = GLib.File.new_for_path(path);
+            if (!file.query_exists()) {
                 return document;
             }
-            document.parse (text);
+
+            string text;
+            if (!FileUtil.readTextWithError(path, out text, out error)) {
+                return document;
+            }
+            document.parse(text);
             return document;
         }
 
         public bool save (string path, out string? error) {
             error = null;
-            this.sortEntries ();
+            this.sortEntries();
 
-            string text = this.toText ();
-            if (!Logic.FileUtil.writeText (path, text, out error)) {
+            string text = this.toText();
+            if (!FileUtil.writeText(path, text, out error)) {
                 return false;
             }
 
             // Dotenv files commonly hold credentials; keep them private.
             try {
-                GLib.File.new_for_path (path).set_attribute_uint32 ("unix::mode", 0600,
+                GLib.File.new_for_path(path).set_attribute_uint32("unix::mode", 0600,
                     GLib.FileQueryInfoFlags.NONE, null);
-            } catch (Error e) {
-                warning ("Could not chmod .env: %s".printf (e.message));
+            } catch (GLib.Error e) {
+                GLib.warning("Could not chmod .env: %s".printf(e.message));
             }
             return true;
         }
 
         public GLib.List<EnvLine> entries () {
-            var result = new GLib.List<EnvLine> ();
+            var result = new GLib.List<EnvLine>();
             foreach (var line in this.lines) {
-                if (line.kind == EnvLineKind.ENTRY) result.append (line);
+                if (line.kind == EnvLineKind.ENTRY) {
+                    result.append(line);
+                }
             }
             return result;
         }
@@ -99,7 +102,9 @@ namespace Logic {
         public int entryCount () {
             int count = 0;
             foreach (var line in this.lines) {
-                if (line.kind == EnvLineKind.ENTRY) count++;
+                if (line.kind == EnvLineKind.ENTRY) {
+                    count++;
+                }
             }
             return count;
         }
@@ -119,30 +124,36 @@ namespace Logic {
          */
         public string commentFor (EnvLine line) {
             int start, end;
-            this.blockRangeFor (line, out start, out end);
-            if (end < 0) return "";
+            this.blockRangeFor(line, out start, out end);
+            if (end < 0) {
+                return "";
+            }
 
-            var text = new StringBuilder ();
+            var text = new GLib.StringBuilder();
             for (int i = start; i < end; i++) {
-                string comment = this.lines.nth_data (i).raw.strip ();
-                if (comment.has_prefix ("#")) {
-                    comment = comment.substring (1).strip ();
+                string comment = this.lines.nth_data(i).raw.strip();
+                if (comment.has_prefix("#")) {
+                    comment = comment.substring(1).strip();
                 }
-                if (comment == "") continue;
-                if (text.len > 0) text.append_c (' ');
-                text.append (comment);
+                if (comment == "") {
+                    continue;
+                }
+                if (text.len > 0) {
+                    text.append_c(' ');
+                }
+                text.append(comment);
             }
             return text.str;
         }
 
         public EnvLine appendEntry (string key, string value) {
-            this.ensureTrailingBlankLine ();
-            var line = new EnvLine ();
+            this.ensureTrailingBlankLine();
+            var line = new EnvLine();
             line.kind = EnvLineKind.ENTRY;
             line.key = key;
             line.value = value;
             line.dirty = true;
-            this.lines.append (line);
+            this.lines.append(line);
             return line;
         }
 
@@ -154,24 +165,24 @@ namespace Logic {
          * associate a block with its entry.
          */
         public EnvLine appendEntryWithComments (string key, string value, string[] commentRaws) {
-            this.ensureTrailingBlankLine ();
+            this.ensureTrailingBlankLine();
             foreach (var raw in commentRaws) {
-                var comment = new EnvLine ();
+                var comment = new EnvLine();
                 comment.kind = EnvLineKind.COMMENT;
                 comment.raw = raw;
-                this.lines.append (comment);
+                this.lines.append(comment);
             }
-            var line = new EnvLine ();
+            var line = new EnvLine();
             line.kind = EnvLineKind.ENTRY;
             line.key = key;
             line.value = value;
             line.dirty = true;
-            this.lines.append (line);
+            this.lines.append(line);
             return line;
         }
 
         public void removeLine (EnvLine line) {
-            this.lines.remove (line);
+            this.lines.remove(line);
         }
 
         /*
@@ -184,19 +195,21 @@ namespace Logic {
          */
         public void removeEntry (EnvLine line) {
             int start, end;
-            this.blockRangeFor (line, out start, out end);
-            if (end < 0) return;
+            this.blockRangeFor(line, out start, out end);
+            if (end < 0) {
+                return;
+            }
 
             while (start > 0 &&
-                    this.lines.nth_data (start - 1).kind == EnvLineKind.BLANK) {
+                    this.lines.nth_data(start - 1).kind == EnvLineKind.BLANK) {
                 start--;
             }
             for (int i = end; i >= start; i--) {
-                this.lines.remove (this.lines.nth_data (i));
+                this.lines.remove(this.lines.nth_data(i));
             }
-            while (this.lines.length () > 0 &&
-                    this.lines.nth_data (0).kind == EnvLineKind.BLANK) {
-                this.lines.remove (this.lines.nth_data (0));
+            while (this.lines.length() > 0 &&
+                    this.lines.nth_data(0).kind == EnvLineKind.BLANK) {
+                this.lines.remove(this.lines.nth_data(0));
             }
         }
 
@@ -206,17 +219,21 @@ namespace Logic {
          * keeps only the first occurrence of each missing key.
          */
         public GLib.List<EnvLine> missingComparedTo (EnvDocument other) {
-            var missing = new GLib.List<EnvLine> ();
-            var present = new GLib.HashTable<string, bool> (str_hash, str_equal);
-            foreach (var line in this.entries ()) {
-                present.insert (line.key, true);
+            var missing = new GLib.List<EnvLine>();
+            var present = new GLib.HashTable<string, bool>(GLib.str_hash, GLib.str_equal);
+            foreach (var line in this.entries()) {
+                present.insert(line.key, true);
             }
-            var seen = new GLib.HashTable<string, bool> (str_hash, str_equal);
-            foreach (var line in other.entries ()) {
-                if (line.key == "" || present.contains (line.key)) continue;
-                if (seen.contains (line.key)) continue;
-                seen.insert (line.key, true);
-                missing.append (line);
+            var seen = new GLib.HashTable<string, bool>(GLib.str_hash, GLib.str_equal);
+            foreach (var line in other.entries()) {
+                if (line.key == "" || present.contains(line.key)) {
+                    continue;
+                }
+                if (seen.contains(line.key)) {
+                    continue;
+                }
+                seen.insert(line.key, true);
+                missing.append(line);
             }
             return missing;
         }
@@ -227,13 +244,17 @@ namespace Logic {
          */
         public string commentRawsFor (EnvLine line) {
             int start, end;
-            this.blockRangeFor (line, out start, out end);
-            if (end < 0) return "";
+            this.blockRangeFor(line, out start, out end);
+            if (end < 0) {
+                return "";
+            }
 
-            var raws = new StringBuilder ();
+            var raws = new GLib.StringBuilder();
             for (int i = start; i < end; i++) {
-                if (raws.len > 0) raws.append_c ('\n');
-                raws.append (this.lines.nth_data (i).raw);
+                if (raws.len > 0) {
+                    raws.append_c('\n');
+                }
+                raws.append(this.lines.nth_data(i).raw);
             }
             return raws.str;
         }
@@ -254,10 +275,12 @@ namespace Logic {
                 }
                 index++;
             }
-            if (end < 0) return;
+            if (end < 0) {
+                return;
+            }
             start = end;
             while (start > 0 &&
-                    this.lines.nth_data (start - 1).kind == EnvLineKind.COMMENT) {
+                    this.lines.nth_data(start - 1).kind == EnvLineKind.COMMENT) {
                 start--;
             }
         }
@@ -271,32 +294,42 @@ namespace Logic {
          */
         public void sortEntries () {
             int headerEnd = 0;
-            while (headerEnd < this.lines.length () &&
-                   this.lines.nth_data (headerEnd).kind == EnvLineKind.COMMENT) {
+            while (headerEnd < this.lines.length() &&
+                   this.lines.nth_data(headerEnd).kind == EnvLineKind.COMMENT) {
                 headerEnd++;
             }
-            if (headerEnd > 0 && headerEnd < this.lines.length () &&
-                this.lines.nth_data (headerEnd).kind == EnvLineKind.BLANK) {
+            if (headerEnd > 0 && headerEnd < this.lines.length() &&
+                this.lines.nth_data(headerEnd).kind == EnvLineKind.BLANK) {
                 headerEnd++;
             } else {
-                // Comments directly above the first entry belong to it,
-                // so sorting cannot strand them at the top.
+                /*
+                 * Comments directly above the first entry belong to it,
+                 * so sorting cannot strand them at the top.
+                 */
                 headerEnd = 0;
             }
 
             int blockCount = 0;
             foreach (var line in this.lines) {
-                if (line.kind == EnvLineKind.ENTRY) blockCount++;
+                if (line.kind == EnvLineKind.ENTRY) {
+                    blockCount++;
+                }
             }
-            if (blockCount == 0) return;
+            if (blockCount == 0) {
+                return;
+            }
 
-            // Snapshot once: GLib.List nth_data is O(n), so index the
-            // document through a flat array instead of walking it per
-            // lookup. Keys are upper-cased once for the stable sort.
-            int total = (int) this.lines.length ();
+            /*
+             * Snapshot once: GLib.List nth_data is O(n), so index the
+             * document through a flat array instead of walking it per
+             * lookup. Keys are upper-cased once for the stable sort.
+             */
+            int total = (int) this.lines.length();
             var flat = new EnvLine[total];
             int fi = 0;
-            foreach (var line in this.lines) flat[fi++] = line;
+            foreach (var line in this.lines) {
+                flat[fi++] = line;
+            }
 
             int[] starts = new int[blockCount];
             int[] ends = new int[blockCount];
@@ -307,43 +340,49 @@ namespace Logic {
                 if (flat[i].kind == EnvLineKind.ENTRY) {
                     starts[blockIndex] = pendingStart;
                     ends[blockIndex] = i + 1;
-                    keys[blockIndex] = flat[i].key.up ();
+                    keys[blockIndex] = flat[i].key.up();
                     blockIndex++;
                     pendingStart = i + 1;
                 }
             }
 
             int[] order = new int[blockCount];
-            for (int i = 0; i < blockCount; i++) order[i] = i;
+            for (int i = 0; i < blockCount; i++) {
+                order[i] = i;
+            }
             for (int i = 1; i < blockCount; i++) {
                 int current = order[i];
                 string currentKey = keys[current];
                 int j = i - 1;
                 while (j >= 0) {
-                    if (strcmp (keys[order[j]], currentKey) <= 0) break;
+                    if (strcmp(keys[order[j]], currentKey) <= 0) {
+                        break;
+                    }
                     order[j + 1] = order[j];
                     j--;
                 }
                 order[j + 1] = current;
             }
 
-            var sorted = new GLib.List<EnvLine> ();
+            var sorted = new GLib.List<EnvLine>();
             for (int i = 0; i < headerEnd; i++) {
-                sorted.append (flat[i]);
+                sorted.append(flat[i]);
             }
             foreach (var currentBlock in order) {
                 for (int i = starts[currentBlock]; i < ends[currentBlock]; i++) {
-                    sorted.append (flat[i]);
+                    sorted.append(flat[i]);
                 }
             }
             for (int i = pendingStart; i < total; i++) {
-                sorted.append (flat[i]);
+                sorted.append(flat[i]);
             }
-            // A separator that travelled with a reordered block must not
-            // become a leading blank line.
-            while (sorted.length () > 0 &&
-                    sorted.nth_data (0).kind == EnvLineKind.BLANK) {
-                sorted.remove (sorted.nth_data (0));
+            /*
+             * A separator that travelled with a reordered block must not
+             * become a leading blank line.
+             */
+            while (sorted.length() > 0 &&
+                    sorted.nth_data(0).kind == EnvLineKind.BLANK) {
+                sorted.remove(sorted.nth_data(0));
             }
             this.lines = (owned) sorted;
         }
@@ -355,43 +394,53 @@ namespace Logic {
          * edits cannot accumulate empties at the end of the file.
          */
         private void ensureTrailingBlankLine () {
-            while (this.lines.length () > 1 &&
-                    this.lines.nth_data (this.lines.length () - 1).kind == EnvLineKind.BLANK &&
-                    this.lines.nth_data (this.lines.length () - 2).kind == EnvLineKind.BLANK) {
-                this.lines.remove (this.lines.nth_data (this.lines.length () - 1));
+            while (this.lines.length() > 1 &&
+                    this.lines.nth_data(this.lines.length() - 1).kind == EnvLineKind.BLANK &&
+                    this.lines.nth_data(this.lines.length() - 2).kind == EnvLineKind.BLANK) {
+                this.lines.remove(this.lines.nth_data(this.lines.length() - 1));
             }
-            if (this.lines.length () == 0) return;
-            if (this.lines.nth_data (this.lines.length () - 1).kind ==
+            if (this.lines.length() == 0) {
+                return;
+            }
+            if (this.lines.nth_data(this.lines.length() - 1).kind ==
                 EnvLineKind.BLANK) {
                 return;
             }
 
-            var blank = new EnvLine ();
+            var blank = new EnvLine();
             blank.kind = EnvLineKind.BLANK;
-            this.lines.append (blank);
+            this.lines.append(blank);
         }
 
         public string toText () {
-            this.ensureTrailingBlankLine ();
-            var text = new StringBuilder ();
+            this.ensureTrailingBlankLine();
+            var text = new GLib.StringBuilder();
             bool first = true;
             foreach (var line in this.lines) {
-                if (!first) text.append_c ('\n');
-                text.append (line.render ());
+                if (!first) {
+                    text.append_c('\n');
+                }
+                text.append(line.render());
                 first = false;
             }
-            if (!first) text.append_c ('\n');
-            // Last line of defense: the file must end with exactly one
-            // blank line, no matter how the lines above came to be.
+            if (!first) {
+                text.append_c('\n');
+            }
+            /*
+             * Last line of defense: the file must end with exactly one
+             * blank line, no matter how the lines above came to be.
+             */
             string rendered = text.str;
-            while (rendered.has_suffix ("\n\n\n")) {
-                rendered = rendered.substring (0, rendered.length - 1);
+            while (rendered.has_suffix("\n\n\n")) {
+                rendered = rendered.substring(0, rendered.length - 1);
             }
             return rendered;
         }
 
         public static bool isValidKey (string key) {
-            if (key == "") return false;
+            if (key == "") {
+                return false;
+            }
             char first = key[0];
             if (!((first >= 'A' && first <= 'Z') ||
                   (first >= 'a' && first <= 'z') ||
@@ -412,12 +461,14 @@ namespace Logic {
         }
 
         public static bool isSecretKey (string key) {
-            string upper = key.up ();
+            string upper = key.up();
             string[] markers = {
                 "KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL"
             };
             foreach (var marker in markers) {
-                if (upper.contains (marker)) return true;
+                if (upper.contains(marker)) {
+                    return true;
+                }
             }
             return false;
         }
@@ -428,79 +479,85 @@ namespace Logic {
          * parse differently.
          */
         public static string encodeValue (string value, char quote) {
-            if (quote == '\'' && !value.contains ("'")) {
+            if (quote == '\'' && !value.contains("'")) {
                 return "'" + value + "'";
             }
-            if (quote == '"' || quote == '\'' || needsQuotes (value)) {
-                return "\"" + escapeDouble (value) + "\"";
+            if (quote == '"' || quote == '\'' || needsQuotes(value)) {
+                return "\"" + escapeDouble(value) + "\"";
             }
             return value;
         }
 
         private static bool needsQuotes (string value) {
-            if (value == "" || value != value.strip ()) return true;
+            if (value == "" || value != value.strip()) {
+                return true;
+            }
             for (int i = 0; i < value.length; i++) {
                 char ch = value[i];
-                if (ch == '#' || ch == '"' || ch == '\'' || ch == '\\') return true;
+                if (ch == '#' || ch == '"' || ch == '\'' || ch == '\\') {
+                    return true;
+                }
             }
             return false;
         }
 
         private static string escapeDouble (string value) {
-            var escaped = new StringBuilder ();
+            var escaped = new GLib.StringBuilder();
             for (int i = 0; i < value.length; i++) {
-                if (value[i] == '\\' || value[i] == '"') escaped.append_c ('\\');
-                escaped.append_c (value[i]);
+                if (value[i] == '\\' || value[i] == '"') {
+                    escaped.append_c('\\');
+                }
+                escaped.append_c(value[i]);
             }
             return escaped.str;
         }
 
         private void parse (string text) {
-            this.lines = new GLib.List<EnvLine> ();
-            string body = text.has_suffix ("\n")
-                ? text.substring (0, text.length - 1) : text;
+            this.lines = new GLib.List<EnvLine>();
+            string body = text.has_suffix("\n")
+                ? text.substring(0, text.length - 1) : text;
             if (body == "") {
                 if (text != "") {
-                    var blank = new EnvLine ();
+                    var blank = new EnvLine();
                     blank.kind = EnvLineKind.BLANK;
-                    this.lines.append (blank);
+                    this.lines.append(blank);
                 }
-                this.ensureTrailingBlankLine ();
+                this.ensureTrailingBlankLine();
                 return;
             }
-            foreach (var rawLine in body.split ("\n")) {
-                this.lines.append (parseLine (rawLine));
+            foreach (var rawLine in body.split("\n")) {
+                this.lines.append(parseLine(rawLine));
             }
-            this.ensureTrailingBlankLine ();
+            this.ensureTrailingBlankLine();
         }
 
         private static EnvLine parseLine (string rawLine) {
-            var line = new EnvLine ();
+            var line = new EnvLine();
             line.raw = rawLine;
-            string trimmed = rawLine.strip ();
+            string trimmed = rawLine.strip();
 
             if (trimmed == "") {
                 line.kind = EnvLineKind.BLANK;
                 return line;
             }
-            if (trimmed.has_prefix ("#")) {
+            if (trimmed.has_prefix("#")) {
                 line.kind = EnvLineKind.COMMENT;
                 return line;
             }
 
-            int equals = rawLine.index_of ("=");
+            int equals = rawLine.index_of("=");
             if (equals <= 0) {
                 line.kind = EnvLineKind.RAW;
                 return line;
             }
 
-            string name = rawLine.substring (0, equals).strip ();
+            string name = rawLine.substring(0, equals).strip();
             bool exported = false;
-            if (name.has_prefix ("export ")) {
+            if (name.has_prefix("export ")) {
                 exported = true;
-                name = name.substring (7).strip ();
+                name = name.substring(7).strip();
             }
-            if (!isValidKey (name)) {
+            if (!isValidKey(name)) {
                 line.kind = EnvLineKind.RAW;
                 return line;
             }
@@ -508,7 +565,7 @@ namespace Logic {
             string value;
             char quote;
             string inlineComment;
-            decodeValue (rawLine.substring (equals + 1),
+            decodeValue(rawLine.substring(equals + 1),
                 out value, out quote, out inlineComment);
 
             line.kind = EnvLineKind.ENTRY;
@@ -530,27 +587,27 @@ namespace Logic {
                    (text[start] == ' ' || text[start] == '\t')) {
                 start++;
             }
-            value = text.substring (start);
+            value = text.substring(start);
 
             if (value.length >= 2) {
                 char first = value[0];
                 char last = value[value.length - 1];
                 if ((first == '"' || first == '\'') && last == first) {
                     quote = first;
-                    string inner = value.substring (1, value.length - 2);
+                    string inner = value.substring(1, value.length - 2);
                     if (first == '"') {
-                        var decoded = new StringBuilder ();
+                        var decoded = new GLib.StringBuilder();
                         int i = 0;
                         while (i < inner.length) {
                             if (inner[i] == '\\' && i + 1 < inner.length) {
                                 char next = inner[i + 1];
                                 if (next == '"' || next == '\\') {
-                                    decoded.append_c (next);
+                                    decoded.append_c(next);
                                     i += 2;
                                     continue;
                                 }
                             }
-                            decoded.append_c (inner[i]);
+                            decoded.append_c(inner[i]);
                             i++;
                         }
                         inner = decoded.str;
@@ -564,12 +621,12 @@ namespace Logic {
             for (int i = 0; i < value.length; i++) {
                 if (value[i] == '#' && i > 0 &&
                     (value[i - 1] == ' ' || value[i - 1] == '\t')) {
-                    inlineComment = value.substring (i - 1);
-                    value = value.substring (0, i - 1);
+                    inlineComment = value.substring(i - 1);
+                    value = value.substring(0, i - 1);
                     break;
                 }
             }
-            value = value.strip ();
+            value = value.strip();
         }
     }
 }

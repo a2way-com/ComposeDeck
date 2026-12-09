@@ -1,4 +1,3 @@
-using GLib;
 
 namespace Logic {
     /*
@@ -20,7 +19,7 @@ namespace Logic {
         public delegate void BulkPerApp (ComposeApp app, BulkContext ctx);
 
         public class BulkContext : GLib.Object {
-            public List<string> failed = new List<string> ();
+            public GLib.List<string> failed = new GLib.List<string>();
             public string? firstDetail = null;
             public int affected = 0;
             public ComposeRunner.LogLineFunc? logger = null;
@@ -34,13 +33,13 @@ namespace Logic {
          * "" for bulk actions shown everywhere.
          */
         public static void beginAppAction (string title, string appLabel) {
-            Logic.Application.getState ().actionInProgress = true;
-            Logic.Application.getState ().actionTitle = title;
-            Logic.Application.getState ().actionApp = appLabel;
-            Logic.Application.getState ().actionLog = "";
-            Logic.Application.getState ().actionError = null;
-            Logic.Application.getState ().actionSuccess = null;
-            Logic.Application.getState ().changed();
+            Application.getState().actionInProgress = true;
+            Application.getState().actionTitle = title;
+            Application.getState().actionApp = appLabel;
+            Application.getState().actionLog = "";
+            Application.getState().actionError = null;
+            Application.getState().actionSuccess = null;
+            Application.getState().changed();
         }
 
         /*
@@ -50,8 +49,8 @@ namespace Logic {
          */
         public static void pushLog (string line) {
             string text = line;
-            GLib.MainContext.default ().invoke (() => {
-                Logic.Application.getState ().appendActionLog (text);
+            GLib.MainContext.default().invoke(() => {
+                Application.getState().appendActionLog(text);
                 return false;
             });
         }
@@ -62,12 +61,12 @@ namespace Logic {
          * app action and the discovery refresh.
          */
         public static void runDetached (owned GLib.ThreadFunc<int> body) {
-            new GLib.Thread<int> (null, (owned) body);
+            new GLib.Thread<int>(null, (owned) body);
         }
 
         public static ComposeRunner.LogLineFunc makeLogger () {
             ComposeRunner.LogLineFunc logger = (line) => {
-                pushLog (line);
+                pushLog(line);
             };
             return logger;
         }
@@ -78,30 +77,30 @@ namespace Logic {
          * container actions still produce visible feedback.
          */
         public static void finishAppAction (int64 startedAt, string? error = null, string? success = null) {
-            var failedPaths = new HashTable<string, bool> (str_hash, str_equal);
-            List<ComposeApp> apps;
-            bool reachable = Discovery.fetchApps (out apps, failedPaths);
+            var failedPaths = new GLib.HashTable<string, bool>(GLib.str_hash, GLib.str_equal);
+            GLib.List<ComposeApp> apps;
+            bool reachable = Discovery.fetchApps(out apps, failedPaths);
 
-            GLib.MainContext.default ().invoke (() => {
-                Discovery.applyApps ((owned) apps, failedPaths, reachable);
-                Logic.Application.getState ().actionError = error;
-                Logic.Application.getState ().actionSuccess = success;
+            GLib.MainContext.default().invoke(() => {
+                Discovery.applyApps((owned) apps, failedPaths, reachable);
+                Application.getState().actionError = error;
+                Application.getState().actionSuccess = success;
                 if (error != null) {
-                    Logic.Application.getState ().appendActionLog ("Failed: %s".printf (error));
+                    Application.getState().appendActionLog("Failed: %s".printf(error));
                 } else if (success != null) {
-                    Logic.Application.getState ().appendActionLog (success);
+                    Application.getState().appendActionLog(success);
                 }
 
                 int64 elapsedMs = (GLib.get_monotonic_time() - startedAt) / 1000;
                 if (elapsedMs < MIN_VISIBLE_MS) {
-                    GLib.Timeout.add ((uint) (MIN_VISIBLE_MS - elapsedMs), () => {
-                        Logic.Application.getState ().actionInProgress = false;
-                        Logic.Application.getState ().changed();
+                    GLib.Timeout.add((uint) (MIN_VISIBLE_MS - elapsedMs), () => {
+                        Application.getState().actionInProgress = false;
+                        Application.getState().changed();
                         return false;
                     });
                 } else {
-                    Logic.Application.getState ().actionInProgress = false;
-                    Logic.Application.getState ().changed();
+                    Application.getState().actionInProgress = false;
+                    Application.getState().changed();
                 }
                 return false;
             });
@@ -110,11 +109,13 @@ namespace Logic {
         /*
          * Joins names for single-line toasts and summaries.
          */
-        public static string joinNames (List<string> names, string separator = ", ") {
-            var text = new StringBuilder ();
+        public static string joinNames (GLib.List<string> names, string separator = ", ") {
+            var text = new GLib.StringBuilder();
             foreach (var name in names) {
-                if (text.len > 0) text.append (separator);
-                text.append (name);
+                if (text.len > 0) {
+                    text.append(separator);
+                }
+                text.append(name);
             }
             return text.str;
         }
@@ -123,9 +124,11 @@ namespace Logic {
          * Builds a single-line toast message for the services whose action
          * failed, or returns null when every action succeeded.
          */
-        public static string? formatFailures (string verb, List<string> failed) {
-            if (failed.length() == 0) return null;
-            return "Failed to %s: %s".printf (verb, joinNames (failed));
+        public static string? formatFailures (string verb, GLib.List<string> failed) {
+            if (failed.length() == 0) {
+                return null;
+            }
+            return "Failed to %s: %s".printf(verb, joinNames(failed));
         }
 
         /*
@@ -134,8 +137,10 @@ namespace Logic {
          * resolution) instead of leaving a bare "Failed to ...".
          */
         public static string? withDetail (string? message, string? detail) {
-            if (message == null || detail == null || detail == "") return message;
-            return "%s: %s".printf (message, detail);
+            if (message == null || detail == null || detail == "") {
+                return message;
+            }
+            return "%s: %s".printf(message, detail);
         }
 
         /*
@@ -147,21 +152,31 @@ namespace Logic {
          * logDone/logFailed as false to keep their terse
          * start-lines-only shape.
          */
-        public static void runOnServices (ComposeApp app, bool onlyRunning, bool onlyStopped, string verbGerund, string verbPast, string verbBase, ContainerAction action, List<string> failed, ref string? firstDetail, ref bool changed, string scope = "", bool logDone = true, bool logFailed = true) {
-            string where = scope != "" ? " (%s)".printf (scope) : "";
+        public static void runOnServices (ComposeApp app, bool onlyRunning, bool onlyStopped, string verbGerund, string verbPast, string verbBase, ContainerAction action, GLib.List<string> failed, ref string? firstDetail, ref bool changed, string scope = "", bool logDone = true, bool logFailed = true) {
+            string where = scope != "" ? " (%s)".printf(scope) : "";
             foreach (var service in app.services) {
-                if (onlyRunning && !service.running) continue;
-                if (onlyStopped && service.running) continue;
-                pushLog ("%s %s%s…".printf (verbGerund, service.name, where));
+                if (onlyRunning && !service.running) {
+                    continue;
+                }
+                if (onlyStopped && service.running) {
+                    continue;
+                }
+                pushLog("%s %s%s…".printf(verbGerund, service.name, where));
                 string? detail = null;
-                if (action (service.containerName, out detail)) {
+                if (action(service.containerName, out detail)) {
                     changed = true;
-                    if (logDone) pushLog ("%s %s.".printf (verbPast, service.name));
+                    if (logDone) {
+                        pushLog("%s %s.".printf(verbPast, service.name));
+                    }
                 } else {
-                    failed.append (service.name);
-                    if (firstDetail == null) firstDetail = detail;
-                    if (logFailed) pushLog ("Failed to %s %s%s".printf (
-                        verbBase, service.name, detail != null ? ": %s".printf (detail) : ""));
+                    failed.append(service.name);
+                    if (firstDetail == null) {
+                        firstDetail = detail;
+                    }
+                    if (logFailed) {
+                        pushLog("Failed to %s %s%s".printf(
+                        verbBase, service.name, detail != null ? ": %s".printf(detail) : ""));
+                    }
                 }
             }
         }
@@ -171,10 +186,12 @@ namespace Logic {
          * logging the given start line. Records the app on failure and
          * reports whether anything changed.
          */
-        public static bool composeUpMissing (ComposeApp app, string startLog, ComposeRunner.LogLineFunc? logger, List<string> failed, out string? detail) {
-            pushLog (startLog);
-            bool changed = ComposeRunner.composeUp (app.path, out detail, logger);
-            if (!changed) failed.append (app.name);
+        public static bool composeUpMissing (ComposeApp app, string startLog, ComposeRunner.LogLineFunc? logger, GLib.List<string> failed, out string? detail) {
+            pushLog(startLog);
+            bool changed = ComposeRunner.composeUp(app.path, out detail, logger);
+            if (!changed) {
+                failed.append(app.name);
+            }
             return changed;
         }
 
@@ -187,20 +204,22 @@ namespace Logic {
         public delegate bool ComposeRunFunc (string path, out string? detail, ComposeRunner.LogLineFunc? onLine);
 
         public static void runSingleComposeOp (ComposeApp app, string actionTitle, string logLine, string failMessage, string successMessage, ComposeRunFunc run) {
-            if (Logic.Application.getState ().actionInProgress) return;
+            if (Application.getState().actionInProgress) {
+                return;
+            }
             string appName = app.name;
             string appPath = app.path;
-            beginAppAction (actionTitle.printf (appName), appName);
+            beginAppAction(actionTitle.printf(appName), appName);
 
             int64 startedAt = GLib.get_monotonic_time();
-            runDetached (() => {
-                pushLog (logLine.printf (appName));
-                var logger = makeLogger ();
+            runDetached(() => {
+                pushLog(logLine.printf(appName));
+                var logger = makeLogger();
                 string? detail = null;
-                bool ok = run (appPath, out detail, logger);
-                string? error = ok ? null : withDetail (failMessage.printf (appName), detail);
-                string? success = ok ? successMessage.printf (appName) : null;
-                finishAppAction (startedAt, error, success);
+                bool ok = run(appPath, out detail, logger);
+                string? error = ok ? null : withDetail(failMessage.printf(appName), detail);
+                string? success = ok ? successMessage.printf(appName) : null;
+                finishAppAction(startedAt, error, success);
                 return 0;
             });
         }
@@ -212,20 +231,24 @@ namespace Logic {
          * The per-app step keeps its own log lines and failure names.
          */
         public static void runBulkAction (string title, string successNoun, string failVerb, bool needLogger, BulkPerApp perApp) {
-            if (Logic.Application.getState ().actionInProgress) return;
-            beginAppAction (title, "");
+            if (Application.getState().actionInProgress) {
+                return;
+            }
+            beginAppAction(title, "");
 
             int64 startedAt = GLib.get_monotonic_time();
-            runDetached (() => {
-                var ctx = new BulkContext ();
-                if (needLogger) ctx.logger = makeLogger ();
-                foreach (var app in Logic.Application.getState ().apps) {
-                    perApp (app, ctx);
+            runDetached(() => {
+                var ctx = new BulkContext();
+                if (needLogger) {
+                    ctx.logger = makeLogger();
+                }
+                foreach (var app in Application.getState().apps) {
+                    perApp(app, ctx);
                 }
                 string? success = ctx.affected > 0
-                    ? "%s %d app%s".printf (successNoun, ctx.affected, ctx.affected == 1 ? "" : "s")
+                    ? "%s %d app%s".printf(successNoun, ctx.affected, ctx.affected == 1 ? "" : "s")
                     : null;
-                finishAppAction (startedAt, withDetail (formatFailures (failVerb, ctx.failed), ctx.firstDetail), success);
+                finishAppAction(startedAt, withDetail(formatFailures(failVerb, ctx.failed), ctx.firstDetail), success);
                 return 0;
             });
         }

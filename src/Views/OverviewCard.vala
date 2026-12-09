@@ -1,7 +1,3 @@
-using Gtk;
-using Adw;
-using GLib;
-using Gdk;
 using Logic;
 
 namespace Views {
@@ -24,7 +20,7 @@ namespace Views {
 
         public OverviewCard (ComposeApp app) {
             this.app = app;
-            this.setupActions ();
+            this.setupActions();
             this.render();
         }
 
@@ -34,25 +30,25 @@ namespace Views {
          * never double-connect signals.
          */
         private void setupActions () {
-            var stopActions = new GLib.SimpleActionGroup ();
-            var down = new GLib.SimpleAction ("down", null);
-            down.activate.connect (() => {
-                Logic.ComposeDeck.downApp (this.app);
+            var stopActions = new GLib.SimpleActionGroup();
+            var down = new GLib.SimpleAction("down", null);
+            down.activate.connect(() => {
+                Logic.ComposeDeck.downApp(this.app);
             });
-            stopActions.add_action (down);
-            var wipe = new GLib.SimpleAction ("wipe", null);
-            wipe.activate.connect (() => {
-                var dialog = new Views.WipeDialog (this.app.name);
-                dialog.response.connect ((d, response) => {
+            stopActions.add_action(down);
+            var wipe = new GLib.SimpleAction("wipe", null);
+            wipe.activate.connect(() => {
+                var dialog = new Views.WipeDialog(this.app.name);
+                dialog.response.connect((d, response) => {
                     if (response == "wipe") {
-                        Logic.ComposeDeck.wipeApp (this.app);
+                        Logic.ComposeDeck.wipeApp(this.app);
                     }
-                    d.close ();
+                    d.close();
                 });
-                dialog.present (this);
+                dialog.present(this);
             });
-            stopActions.add_action (wipe);
-            this.insert_action_group ("stop", stopActions);
+            stopActions.add_action(wipe);
+            this.insert_action_group("stop", stopActions);
 
             this.startButton.clicked.connect(() => {
                 Logic.ComposeDeck.startApp(this.app);
@@ -63,19 +59,19 @@ namespace Views {
             this.restartButton.clicked.connect(() => {
                 Logic.ComposeDeck.restartApp(this.app);
             });
-            this.pinButton.toggled.connect (() => {
-                Logic.Application.getState ().togglePin (this.app.name);
-                Logic.Application.getState ().changed ();
+            this.pinButton.toggled.connect(() => {
+                Logic.Application.getState().togglePin(this.app.name);
+                Logic.Application.getState().changed();
             });
         }
 
         private void render () {
-            string dotColor = Logic.AppStatus.dotColorForCounts (this.app.serviceCount, this.app.runningCount);
+            string dotColor = Logic.AppStatus.dotColorForCounts(this.app.serviceCount, this.app.runningCount);
             this.indicator.set_markup("<span foreground='%s' size='large'>●</span>".printf(dotColor));
 
             this.nameLabel.set_text(this.app.name);
 
-            string statusText = Logic.AppStatus.labelForCounts (this.app.serviceCount, this.app.runningCount);
+            string statusText = Logic.AppStatus.labelForCounts(this.app.serviceCount, this.app.runningCount);
             this.statusLabel.set_text(statusText);
 
             int totalServices = this.app.serviceCount;
@@ -86,7 +82,7 @@ namespace Views {
             this.stopButton.set_visible(!busy && this.app.serviceCount > 0);
             this.restartButton.set_visible(!busy && this.app.running);
 
-            this.pinButton.set_active (Logic.Application.getState ().isPinned (this.app.name));
+            this.pinButton.set_active(Logic.Application.getState().isPinned(this.app.name));
         }
     }
 }

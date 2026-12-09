@@ -1,7 +1,3 @@
-using Gtk;
-using Adw;
-using GLib;
-using Logic;
 
 namespace Views {
     /*
@@ -28,113 +24,119 @@ namespace Views {
         public SettingsWindow () {
             this.state = Logic.Application.getState();
 
-            this.appsEntry.set_text (this.state.appsDir);
-            this.appsEntry.notify["text"].connect (() => {
+            this.appsEntry.set_text(this.state.appsDir);
+            this.appsEntry.notify["text"].connect(() => {
                 this.state.appsDir = this.appsEntry.text;
-                this.state.saveSettings ();
-                Logic.ComposeDeck.discoverApps ();
+                this.state.saveSettings();
+                Logic.ComposeDeck.discoverApps();
             });
-            this.resetButton.clicked.connect (this.onResetClicked);
+            this.resetButton.clicked.connect(this.onResetClicked);
 
-            this.setupEngineRow ();
-            this.setupFallbackRow ();
-            this.setupIntervalRow ();
-            this.setupPinnedRow ();
+            this.setupEngineRow();
+            this.setupFallbackRow();
+            this.setupIntervalRow();
+            this.setupPinnedRow();
 
-            this.setupBrowserRow ();
+            this.setupBrowserRow();
         }
 
         private void onResetClicked () {
-            string home = Environment.get_home_dir ();
+            string home = GLib.Environment.get_home_dir();
             this.state.appsDir = home + "/Apps";
-            this.state.saveSettings ();
+            this.state.saveSettings();
             this.appsEntry.text = this.state.appsDir;
-            Logic.ComposeDeck.discoverApps ();
+            Logic.ComposeDeck.discoverApps();
         }
 
         private void setupIntervalRow () {
-            var intervalModel = new Gtk.StringList (null);
-            intervalModel.append ("5 seconds");
-            intervalModel.append ("10 seconds");
-            intervalModel.append ("30 seconds");
-            intervalModel.append ("60 seconds");
-            this.intervalRow.set_model (intervalModel);
+            var intervalModel = new Gtk.StringList(null);
+            intervalModel.append("5 seconds");
+            intervalModel.append("10 seconds");
+            intervalModel.append("30 seconds");
+            intervalModel.append("60 seconds");
+            this.intervalRow.set_model(intervalModel);
             int selectedIndex = 1;
             for (int i = 0; i < this.intervalValues.length; i++) {
-                if (this.intervalValues[i] == this.state.refreshInterval) selectedIndex = i;
+                if (this.intervalValues[i] == this.state.refreshInterval) {
+                    selectedIndex = i;
+                }
             }
-            this.intervalRow.set_selected (selectedIndex);
-            this.intervalRow.notify["selected"].connect (() => {
-                int index = (int) this.intervalRow.get_selected ();
+            this.intervalRow.set_selected(selectedIndex);
+            this.intervalRow.notify["selected"].connect(() => {
+                int index = (int) this.intervalRow.get_selected();
                 if (index >= 0 && index < this.intervalValues.length) {
                     this.state.refreshInterval = this.intervalValues[index];
-                    this.state.saveSettings ();
+                    this.state.saveSettings();
                 }
             });
         }
 
         private void setupPinnedRow () {
-            this.pinnedRow.set_active (this.state.pinnedFirst);
-            this.pinnedRow.notify["active"].connect (() => {
-                this.state.pinnedFirst = this.pinnedRow.get_active ();
-                this.state.saveSettings ();
-                this.state.changed ();
+            this.pinnedRow.set_active(this.state.pinnedFirst);
+            this.pinnedRow.notify["active"].connect(() => {
+                this.state.pinnedFirst = this.pinnedRow.get_active();
+                this.state.saveSettings();
+                this.state.changed();
             });
         }
 
         private void setupEngineRow () {
-            var engineModel = new Gtk.StringList (null);
-            engineModel.append ("Auto-detect");
-            engineModel.append ("Podman");
-            engineModel.append ("Docker");
-            this.engineRow.set_model (engineModel);
+            var engineModel = new Gtk.StringList(null);
+            engineModel.append("Auto-detect");
+            engineModel.append("Podman");
+            engineModel.append("Docker");
+            this.engineRow.set_model(engineModel);
             int selected = 0;
             for (int i = 0; i < this.engineValues.length; i++) {
-                if (this.engineValues[i] == this.state.containerEngine) selected = i;
+                if (this.engineValues[i] == this.state.containerEngine) {
+                    selected = i;
+                }
             }
-            this.engineRow.set_selected ((uint) selected);
-            this.engineRow.notify["selected"].connect (() => {
-                int index = (int) this.engineRow.get_selected ();
+            this.engineRow.set_selected((uint) selected);
+            this.engineRow.notify["selected"].connect(() => {
+                int index = (int) this.engineRow.get_selected();
                 if (index >= 0 && index < this.engineValues.length) {
-                    Logic.ComposeDeck.setContainerEngine (this.engineValues[index]);
+                    Logic.ComposeDeck.setContainerEngine(this.engineValues[index]);
                 }
             });
         }
 
         private void setupFallbackRow () {
-            var fallbackModel = new Gtk.StringList (null);
-            fallbackModel.append ("Docker Hub (docker.io)");
-            fallbackModel.append ("Quay.io");
-            fallbackModel.append ("GitHub (ghcr.io)");
-            fallbackModel.append ("Custom…");
-            fallbackModel.append ("Off");
-            this.fallbackRow.set_model (fallbackModel);
+            var fallbackModel = new Gtk.StringList(null);
+            fallbackModel.append("Docker Hub (docker.io)");
+            fallbackModel.append("Quay.io");
+            fallbackModel.append("GitHub (ghcr.io)");
+            fallbackModel.append("Custom…");
+            fallbackModel.append("Off");
+            this.fallbackRow.set_model(fallbackModel);
 
             string current = this.state.shortNameFallback;
-            int selected = SettingsWindow.fallbackIndexFor (current);
+            int selected = SettingsWindow.fallbackIndexFor(current);
             if (this.state.shortNameFallbackCustom != "") {
-                this.fallbackCustomRow.set_text (this.state.shortNameFallbackCustom);
+                this.fallbackCustomRow.set_text(this.state.shortNameFallbackCustom);
             } else if (selected == 3) {
-                this.fallbackCustomRow.set_text (current);
+                this.fallbackCustomRow.set_text(current);
             }
-            this.fallbackCustomRow.set_visible (selected == 3);
-            this.fallbackRow.set_selected ((uint) selected);
+            this.fallbackCustomRow.set_visible(selected == 3);
+            this.fallbackRow.set_selected((uint) selected);
 
-            this.fallbackRow.notify["selected"].connect (() => {
-                int index = (int) this.fallbackRow.get_selected ();
-                if (index < 0 || index >= this.fallbackValues.length) return;
+            this.fallbackRow.notify["selected"].connect(() => {
+                int index = (int) this.fallbackRow.get_selected();
+                if (index < 0 || index >= this.fallbackValues.length) {
+                    return;
+                }
                 bool custom = this.fallbackValues[index] == "custom";
-                this.fallbackCustomRow.set_visible (custom);
+                this.fallbackCustomRow.set_visible(custom);
                 if (!custom) {
-                    this.fallbackCustomRow.remove_css_class ("error");
-                    Logic.ComposeDeck.setShortNameFallback (this.fallbackValues[index]);
+                    this.fallbackCustomRow.remove_css_class("error");
+                    Logic.ComposeDeck.setShortNameFallback(this.fallbackValues[index]);
                 } else {
-                    this.applyCustomFallback ();
+                    this.applyCustomFallback();
                 }
             });
-            this.fallbackCustomRow.notify["text"].connect (() => {
-                if ((int) this.fallbackRow.get_selected () == 3) {
-                    this.applyCustomFallback ();
+            this.fallbackCustomRow.notify["text"].connect(() => {
+                if ((int) this.fallbackRow.get_selected() == 3) {
+                    this.applyCustomFallback();
                 }
             });
         }
@@ -144,10 +146,18 @@ namespace Views {
          * hosts keep their rows, "" means Off, anything else is Custom.
          */
         private static int fallbackIndexFor (string current) {
-            if (current == "docker.io") return 0;
-            if (current == "quay.io") return 1;
-            if (current == "ghcr.io") return 2;
-            if (current == "") return 4;
+            if (current == "docker.io") {
+                return 0;
+            }
+            if (current == "quay.io") {
+                return 1;
+            }
+            if (current == "ghcr.io") {
+                return 2;
+            }
+            if (current == "") {
+                return 4;
+            }
             return 3;
         }
 
@@ -157,57 +167,59 @@ namespace Views {
          * is never saved or used.
          */
         private void applyCustomFallback () {
-            string text = this.fallbackCustomRow.get_text ().strip ().down ();
-            this.state.shortNameFallbackCustom = this.fallbackCustomRow.get_text ();
-            if (Logic.ComposeService.isRegistryHost (text)) {
-                this.fallbackCustomRow.remove_css_class ("error");
-                Logic.ComposeDeck.setShortNameFallback (text);
+            string text = this.fallbackCustomRow.get_text().strip().down();
+            this.state.shortNameFallbackCustom = this.fallbackCustomRow.get_text();
+            if (Logic.ComposeService.isRegistryHost(text)) {
+                this.fallbackCustomRow.remove_css_class("error");
+                Logic.ComposeDeck.setShortNameFallback(text);
             } else {
-                this.fallbackCustomRow.add_css_class ("error");
-                this.state.saveSettings ();
+                this.fallbackCustomRow.add_css_class("error");
+                this.state.saveSettings();
             }
         }
 
         private void setupBrowserRow () {
-            Logic.WebAppBrowser.invalidateDetection ();
-            var browsers = Logic.WebAppBrowser.detect ();
+            Logic.WebAppBrowser.invalidateDetection();
+            var browsers = Logic.WebAppBrowser.detect();
 
-            if (browsers.length () == 0) {
+            if (browsers.length() == 0) {
                 if (this.state.webAppBrowser != "") {
                     this.state.webAppBrowser = "";
-                    this.state.saveSettings ();
+                    this.state.saveSettings();
                 }
-                this.browserRow.set_sensitive (false);
-                this.browserRow.set_subtitle ("No app-mode browser found");
+                this.browserRow.set_sensitive(false);
+                this.browserRow.set_subtitle("No app-mode browser found");
                 return;
             }
 
-            var browserModel = new Gtk.StringList (null);
+            var browserModel = new Gtk.StringList(null);
             foreach (var browser in browsers) {
-                browserModel.append (browser.name);
+                browserModel.append(browser.name);
             }
-            this.browserRow.set_model (browserModel);
+            this.browserRow.set_model(browserModel);
 
             int browserIndex = -1;
             int index = 0;
             foreach (var browser in browsers) {
-                if (browser.id == this.state.webAppBrowser) browserIndex = index;
+                if (browser.id == this.state.webAppBrowser) {
+                    browserIndex = index;
+                }
                 index++;
             }
             if (browserIndex < 0) {
                 browserIndex = 0;
-                this.state.webAppBrowser = browsers.nth_data (0).id;
-                this.state.saveSettings ();
-                Logic.ShortcutStore.rewriteAppShortcuts ();
+                this.state.webAppBrowser = browsers.nth_data(0).id;
+                this.state.saveSettings();
+                Logic.ShortcutStore.rewriteAppShortcuts();
             }
-            this.browserRow.set_selected ((uint) browserIndex);
+            this.browserRow.set_selected((uint) browserIndex);
 
-            this.browserRow.notify["selected"].connect (() => {
-                int selected = (int) this.browserRow.get_selected ();
-                if (selected >= 0 && selected < (int) browsers.length ()) {
-                    this.state.webAppBrowser = browsers.nth_data (selected).id;
-                    this.state.saveSettings ();
-                    Logic.ShortcutStore.rewriteAppShortcuts ();
+            this.browserRow.notify["selected"].connect(() => {
+                int selected = (int) this.browserRow.get_selected();
+                if (selected >= 0 && selected < (int) browsers.length()) {
+                    this.state.webAppBrowser = browsers.nth_data(selected).id;
+                    this.state.saveSettings();
+                    Logic.ShortcutStore.rewriteAppShortcuts();
                 }
             });
         }

@@ -1,7 +1,3 @@
-using Gtk;
-using Adw;
-using GLib;
-using Logic;
 
 namespace Views {
     /*
@@ -29,16 +25,20 @@ namespace Views {
         private void onSearchChanged () {
             string term = this.search.get_text().down();
             this.listBox.set_filter_func((row) => {
-                if (row is OverviewRow) return true;
+                if (row is OverviewRow) {
+                    return true;
+                }
                 var appRow = row as AppRow;
-                if (appRow == null) return true;
+                if (appRow == null) {
+                    return true;
+                }
                 return appRow.app.name.down().contains(term) ||
                        appRow.app.path.down().contains(term);
             });
             this.listBox.invalidate_filter();
 
             if (term == "") {
-                this.noResults.set_visible (false);
+                this.noResults.set_visible(false);
                 return;
             }
             bool anyMatch = false;
@@ -48,7 +48,7 @@ namespace Views {
                     break;
                 }
             }
-            this.noResults.set_visible (!anyMatch);
+            this.noResults.set_visible(!anyMatch);
         }
 
         private void onRowActivated (Gtk.ListBox box, Gtk.ListBoxRow row) {
@@ -93,11 +93,11 @@ namespace Views {
 
         private void render () {
             this.removeAllRows();
-            this.appendOverviewRow ();
+            this.appendOverviewRow();
             foreach (var app in this.state.apps) {
-                this.appendAppRow (app);
+                this.appendAppRow(app);
             }
-            this.onSearchChanged ();
+            this.onSearchChanged();
         }
     }
 }

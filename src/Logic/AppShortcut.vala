@@ -1,4 +1,3 @@
-using GLib;
 
 namespace Logic {
     /*
@@ -27,8 +26,10 @@ namespace Logic {
          * cannot be read.
          */
         public static AppShortcut? load (string path, uint port) {
-            string? rawText = Logic.FileUtil.readText (path);
-            if (rawText == null) return null;
+            string? rawText = FileUtil.readText(path);
+            if (rawText == null) {
+                return null;
+            }
 
             string name = "";
             string url = "";
@@ -44,7 +45,9 @@ namespace Logic {
                     url = ShortcutStore.extractExecUrl(line);
                 } else if (line.has_prefix("X-ComposeDeck-OpenInOwnBrowser=")) {
                     int eq = line.index_of("=");
-                    if (eq >= 0) ownBrowser = line.substring(eq + 1).strip() == "true";
+                    if (eq >= 0) {
+                        ownBrowser = line.substring(eq + 1).strip() == "true";
+                    }
                 }
             }
 

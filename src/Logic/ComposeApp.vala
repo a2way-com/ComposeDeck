@@ -1,4 +1,3 @@
-using GLib;
 
 namespace Logic {
     /*
@@ -20,7 +19,9 @@ namespace Logic {
         public bool hasContainers {
             get {
                 foreach (var service in this.services) {
-                    if (service.containerName != "") return true;
+                    if (service.containerName != "") {
+                        return true;
+                    }
                 }
                 return false;
             }
@@ -32,9 +33,13 @@ namespace Logic {
          */
         public bool hasMissingContainers {
             get {
-                if (this.services.length () == 0) return true;
+                if (this.services.length() == 0) {
+                    return true;
+                }
                 foreach (var service in this.services) {
-                    if (service.containerName == "") return true;
+                    if (service.containerName == "") {
+                        return true;
+                    }
                 }
                 return false;
             }
@@ -42,11 +47,15 @@ namespace Logic {
 
         public string orphanNamesCsv {
             get {
-                var names = new StringBuilder ();
+                var names = new GLib.StringBuilder();
                 foreach (var service in this.services) {
-                    if (!service.orphan) continue;
-                    if (names.len > 0) names.append (", ");
-                    names.append (service.name);
+                    if (!service.orphan) {
+                        continue;
+                    }
+                    if (names.len > 0) {
+                        names.append(", ");
+                    }
+                    names.append(service.name);
                 }
                 return names.str;
             }

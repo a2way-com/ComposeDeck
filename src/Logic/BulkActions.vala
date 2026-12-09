@@ -1,4 +1,3 @@
-using GLib;
 
 namespace Logic {
     /*
@@ -21,49 +20,59 @@ namespace Logic {
 
             if (hasMissing) {
                 string? detail = null;
-                changed = ActionRunner.composeUpMissing (app, "Starting %s via compose…".printf (appName), ctx.logger, ctx.failed, out detail);
+                changed = ActionRunner.composeUpMissing(app, "Starting %s via compose…".printf(appName), ctx.logger, ctx.failed, out detail);
                 if (!changed) {
-                    if (ctx.firstDetail == null) ctx.firstDetail = detail;
+                    if (ctx.firstDetail == null) {
+                        ctx.firstDetail = detail;
+                    }
                 } else if (logStarted) {
-                    ActionRunner.pushLog ("Started %s.".printf (appName));
+                    ActionRunner.pushLog("Started %s.".printf(appName));
                 }
             } else {
-                ActionRunner.runOnServices (app, false, onlyStopped, verbGerund, verbPast, verbBase, action, ctx.failed, ref ctx.firstDetail, ref changed, appName, false, false);
+                ActionRunner.runOnServices(app, false, onlyStopped, verbGerund, verbPast, verbBase, action, ctx.failed, ref ctx.firstDetail, ref changed, appName, false, false);
             }
-            if (changed) ctx.affected++;
+            if (changed) {
+                ctx.affected++;
+            }
         }
 
         public static void startAllApps () {
-            ActionRunner.runBulkAction ("Starting all apps…", "Started", "start", true, (app, ctx) => {
-                startOrRestartOne (app, ctx, true, "Starting", "Started", "start", ContainerApi.startContainer, true);
+            ActionRunner.runBulkAction("Starting all apps…", "Started", "start", true, (app, ctx) => {
+                startOrRestartOne(app, ctx, true, "Starting", "Started", "start", ContainerApi.startContainer, true);
             });
         }
 
         public static void stopAllApps () {
-            ActionRunner.runBulkAction ("Stopping all apps…", "Stopped", "stop", false, (app, ctx) => {
+            ActionRunner.runBulkAction("Stopping all apps…", "Stopped", "stop", false, (app, ctx) => {
                 bool changed = false;
-                ActionRunner.runOnServices (app, true, false, "Stopping", "Stopped", "stop", ContainerApi.stopContainer, ctx.failed, ref ctx.firstDetail, ref changed, app.name, false, false);
-                if (changed) ctx.affected++;
+                ActionRunner.runOnServices(app, true, false, "Stopping", "Stopped", "stop", ContainerApi.stopContainer, ctx.failed, ref ctx.firstDetail, ref changed, app.name, false, false);
+                if (changed) {
+                    ctx.affected++;
+                }
             });
         }
 
         public static void downAllApps () {
-            ActionRunner.runBulkAction ("Taking down all apps…", "Took down", "take down", true, (app, ctx) => {
-                if (!app.hasContainers) return;
-                ActionRunner.pushLog ("Taking down %s via compose…".printf (app.name));
+            ActionRunner.runBulkAction("Taking down all apps…", "Took down", "take down", true, (app, ctx) => {
+                if (!app.hasContainers) {
+                    return;
+                }
+                ActionRunner.pushLog("Taking down %s via compose…".printf(app.name));
                 string? detail = null;
-                if (ComposeRunner.composeDown (app.path, out detail, ctx.logger)) {
+                if (ComposeRunner.composeDown(app.path, out detail, ctx.logger)) {
                     ctx.affected++;
                 } else {
-                    ctx.failed.append (app.name);
-                    if (ctx.firstDetail == null) ctx.firstDetail = detail;
+                    ctx.failed.append(app.name);
+                    if (ctx.firstDetail == null) {
+                        ctx.firstDetail = detail;
+                    }
                 }
             });
         }
 
         public static void restartAllApps () {
-            ActionRunner.runBulkAction ("Restarting all apps…", "Restarted", "restart", true, (app, ctx) => {
-                startOrRestartOne (app, ctx, false, "Restarting", "Restarted", "restart", ContainerApi.restartContainer, false);
+            ActionRunner.runBulkAction("Restarting all apps…", "Restarted", "restart", true, (app, ctx) => {
+                startOrRestartOne(app, ctx, false, "Restarting", "Restarted", "restart", ContainerApi.restartContainer, false);
             });
         }
     }

@@ -1,4 +1,3 @@
-using GLib;
 
 namespace Logic {
     /*
@@ -20,16 +19,20 @@ namespace Logic {
          * timeout, which keeps the request itself bounded as well.
          */
         public static GLib.Socket? openSocket (string sock, uint timeoutSeconds) {
-            if (!GLib.File.new_for_path(sock).query_exists()) return null;
+            if (!GLib.File.new_for_path(sock).query_exists()) {
+                return null;
+            }
 
             try {
                 var socket = new GLib.Socket(GLib.SocketFamily.UNIX, GLib.SocketType.STREAM, GLib.SocketProtocol.DEFAULT);
                 socket.set_blocking(false);
                 try {
                     socket.connect(new GLib.UnixSocketAddress(sock), null);
-                } catch (Error e) {
-                    // A non-blocking connect reports that it is still in
-                    // progress; wait for the result below.
+                } catch (GLib.Error e) {
+                    /*
+                     * A non-blocking connect reports that it is still in
+                     * progress; wait for the result below.
+                     */
                 }
                 if (!socket.condition_timed_wait(GLib.IOCondition.OUT, 2 * 1000 * 1000, null)) {
                     closeQuietly(socket);
@@ -38,7 +41,7 @@ namespace Logic {
                 bool connected = false;
                 try {
                     connected = socket.check_connect_result();
-                } catch (Error e) {
+                } catch (GLib.Error e) {
                     connected = false;
                 }
                 if (!connected) {
@@ -48,7 +51,7 @@ namespace Logic {
                 socket.set_blocking(true);
                 socket.set_timeout(timeoutSeconds);
                 return socket;
-            } catch (Error e) {
+            } catch (GLib.Error e) {
                 // The socket could not be created; treat it as down.
                 return null;
             }
@@ -67,7 +70,7 @@ namespace Logic {
                     response.append(buf[:received]);
                 }
                 return true;
-            } catch (Error e) {
+            } catch (GLib.Error e) {
                 return false;
             }
         }
@@ -75,7 +78,7 @@ namespace Logic {
         public static void closeQuietly (GLib.Socket socket) {
             try {
                 socket.close();
-            } catch (Error e) {
+            } catch (GLib.Error e) {
                 // Ignore failures while closing a finished request.
             }
         }
@@ -89,32 +92,44 @@ namespace Logic {
         public static bool fetchHttp (string sock, string request, uint timeoutSeconds, out int status, out string? body) {
             status = -1;
             body = null;
-            var socket = openSocket (sock, timeoutSeconds);
-            if (socket == null) return false;
+            var socket = openSocket(sock, timeoutSeconds);
+            if (socket == null) {
+                return false;
+            }
             try {
-                socket.send (request.data, null);
-                var response = new GLib.ByteArray ();
-                if (!readAll (socket, response)) return false;
-                response.append (new uint8[] { 0 });
+                socket.send(request.data, null);
+                var response = new GLib.ByteArray();
+                if (!readAll(socket, response)) {
+                    return false;
+                }
+                response.append(new uint8[] { 0 });
                 string resp = (string) response.data;
-                status = httpStatus (resp);
-                int bodyStart = resp.index_of ("\r\n\r\n");
-                if (bodyStart >= 0) body = resp.substring (bodyStart + 4);
+                status = httpStatus(resp);
+                int bodyStart = resp.index_of("\r\n\r\n");
+                if (bodyStart >= 0) {
+                    body = resp.substring(bodyStart + 4);
+                }
                 return true;
-            } catch (Error e) {
+            } catch (GLib.Error e) {
                 return false;
             } finally {
-                closeQuietly (socket);
+                closeQuietly(socket);
             }
         }
 
         public static int httpStatus (string response) {
-            if (!response.has_prefix("HTTP/")) return -1;
+            if (!response.has_prefix("HTTP/")) {
+                return -1;
+            }
             int space = response.index_of(" ");
-            if (space < 0) return -1;
+            if (space < 0) {
+                return -1;
+            }
             string rest = response.substring(space + 1);
             int end = rest.index_of(" ");
-            if (end < 0) end = rest.length;
+            if (end < 0) {
+                end = rest.length;
+            }
             return int.parse(rest.substring(0, end));
         }
     }

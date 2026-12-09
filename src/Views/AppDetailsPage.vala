@@ -1,8 +1,3 @@
-using Gtk;
-using Adw;
-using GLib;
-using Gdk;
-using Logic;
 
 namespace Views {
     /*
@@ -44,15 +39,15 @@ namespace Views {
         private Logic.State state;
         private GLib.SimpleActionGroup restartActions;
         private GLib.SimpleActionGroup stopActions;
-        private List<Adw.PreferencesGroup> serviceGroups = new List<Adw.PreferencesGroup> ();
-        private List<Adw.PreferencesRow> shortcutRows = new List<Adw.PreferencesRow> ();
-        private Views.ProgressLogHelper progressLog = new Views.ProgressLogHelper ();
+        private GLib.List<Adw.PreferencesGroup> serviceGroups = new GLib.List<Adw.PreferencesGroup>();
+        private GLib.List<Adw.PreferencesRow> shortcutRows = new GLib.List<Adw.PreferencesRow>();
+        private Views.ProgressLogHelper progressLog = new Views.ProgressLogHelper();
 
         public AppDetailsPage () {
             this.state = Logic.Application.getState();
             this.state.changed.connect(this.render);
             this.state.action_log_changed.connect(this.renderProgressLog);
-            this.progressLog.bindScroll (this.progressScroll);
+            this.progressLog.bindScroll(this.progressScroll);
             this.openButton.clicked.connect(this.onOpenDirClicked);
             this.pathCopyButton.clicked.connect(this.onPathCopyClicked);
             this.composeButton.clicked.connect(this.onComposeClicked);
@@ -66,8 +61,8 @@ namespace Views {
             this.progressCopyButton.clicked.connect(this.onProgressCopyClicked);
             this.progressDismissButton.clicked.connect(this.onProgressDismissClicked);
 
-            this.setupRestartActions ();
-            this.setupStopActions ();
+            this.setupRestartActions();
+            this.setupStopActions();
             this.render();
         }
 
@@ -79,41 +74,43 @@ namespace Views {
             }
             this.set_visible(true);
 
-            pathRow.set_subtitle(selected.path);
-            this.renderEnvironment (selected);
+            this.pathRow.set_subtitle(selected.path);
+            this.renderEnvironment(selected);
 
             bool showProject = selected.projectName != "" && selected.projectName != selected.name;
-            projectRow.set_visible (showProject);
+            this.projectRow.set_visible(showProject);
             if (showProject) {
-                projectRow.set_subtitle (selected.projectName);
+                this.projectRow.set_subtitle(selected.projectName);
             }
 
-            this.renderStatus (selected);
-            this.updateActionButtons (selected);
-            this.renderProgress (selected);
-            this.renderShortcuts (selected);
+            this.renderStatus(selected);
+            this.updateActionButtons(selected);
+            this.renderProgress(selected);
+            this.renderShortcuts(selected);
             this.engineBanner.set_visible(!this.state.engineReachable);
-            this.renderServices (selected);
+            this.renderServices(selected);
         }
 
         private void renderStatus (Logic.ComposeApp selected) {
             int runningCount = selected.runningCount;
             int serviceCount = selected.serviceCount;
-            string statusText = Logic.AppStatus.labelForCounts (serviceCount, runningCount);
-            string dotColor = Logic.AppStatus.dotColorForCounts (serviceCount, runningCount);
+            string statusText = Logic.AppStatus.labelForCounts(serviceCount, runningCount);
+            string dotColor = Logic.AppStatus.dotColorForCounts(serviceCount, runningCount);
             string markup = "<span foreground='%s' size='large'>●</span> %s".printf(dotColor, statusText);
-            statusRow.set_subtitle(markup);
+            this.statusRow.set_subtitle(markup);
 
-            this.refreshedLabel.set_text (Logic.AppStatus.freshnessLabel (this.state.lastUpdated));
+            this.refreshedLabel.set_text(Logic.AppStatus.freshnessLabel(this.state.lastUpdated));
         }
 
         private void updateActionButtons (Logic.ComposeApp selected) {
-            // The Stop split stays visible whenever services are declared,
-            // not just while containers exist: volumes and images are
-            // invisible to discovery, so after a Down the app looks empty
-            // but Wipe must stay reachable. compose down on an empty
-            // project is a harmless no-op, as is main Stop with nothing
-            // running.
+            /*
+             * The Stop split stays visible whenever services are declared,
+             * not just while containers exist: volumes and images are
+             * invisible to discovery, so after a Down the app looks empty
+             * but Wipe must stay reachable. compose down on an empty
+             * project is a harmless no-op, as is main Stop with nothing
+             * running.
+             */
             bool busy = this.state.actionInProgress;
             this.startButton.set_visible(!busy && !selected.running);
             this.stopButton.set_visible(!busy && selected.serviceCount > 0);
@@ -128,7 +125,7 @@ namespace Views {
             foreach (var group in this.serviceGroups) {
                 this.servicesBox.remove(group);
             }
-            this.serviceGroups = new List<Adw.PreferencesGroup> ();
+            this.serviceGroups = new GLib.List<Adw.PreferencesGroup>();
 
             foreach (var service in selected.services) {
                 var section = new Views.AppServiceSection(service, selected, this.get_toplevel_window());
@@ -142,18 +139,22 @@ namespace Views {
          * actions always show, single-app actions only for their app.
          */
         private bool progressApplies (Logic.ComposeApp app) {
-            if (this.state.actionApp == "") return true;
+            if (this.state.actionApp == "") {
+                return true;
+            }
             return this.state.actionApp == app.name;
         }
 
         private void renderProgress (Logic.ComposeApp app) {
             bool hasLog = this.state.actionLog != "" || this.state.actionInProgress;
-            bool show = hasLog && this.progressApplies (app);
-            this.progressGroup.set_visible (show);
-            this.progressScroll.set_visible (show);
-            this.progressActions.set_visible (show);
-            if (!show) return;
-            this.renderProgressLog ();
+            bool show = hasLog && this.progressApplies(app);
+            this.progressGroup.set_visible(show);
+            this.progressScroll.set_visible(show);
+            this.progressActions.set_visible(show);
+            if (!show) {
+                return;
+            }
+            this.renderProgressLog();
         }
 
         /*
@@ -163,38 +164,46 @@ namespace Views {
          */
         private void renderProgressLog () {
             var selected = this.state.selectedApp;
-            if (selected == null) return;
-            if (!this.progressApplies (selected)) return;
-            if (this.state.actionLog == "" && !this.state.actionInProgress) return;
+            if (selected == null) {
+                return;
+            }
+            if (!this.progressApplies(selected)) {
+                return;
+            }
+            if (this.state.actionLog == "" && !this.state.actionInProgress) {
+                return;
+            }
 
             string title = this.state.actionTitle != ""
                 ? this.state.actionTitle
                 : "Working…";
-            this.progressTitleRow.set_title (title);
+            this.progressTitleRow.set_title(title);
             string summary = this.state.actionInProgress ? "Running…" : "Finished.";
             if (this.state.actionLog != "") {
-                int lines = this.state.actionLog.split ("\n").length;
-                summary = "%d line%s — %s".printf (
+                int lines = this.state.actionLog.split("\n").length;
+                summary = "%d line%s — %s".printf(
                     lines, lines == 1 ? "" : "s",
                     this.state.actionInProgress ? "live" : "finished");
             }
-            this.progressTitleRow.set_subtitle (summary);
+            this.progressTitleRow.set_subtitle(summary);
 
             string newText = this.state.actionLog != "" ? this.state.actionLog : Views.ProgressLogHelper.PLACEHOLDER;
-            this.progressLog.update (this.progressScroll, this.progressView, newText);
-            this.progressDismissButton.set_visible (!this.state.actionInProgress);
+            this.progressLog.update(this.progressScroll, this.progressView, newText);
+            this.progressDismissButton.set_visible(!this.state.actionInProgress);
         }
 
         private void onProgressCopyClicked () {
-            var display = Gdk.Display.get_default ();
-            var clipboard = display.get_clipboard ();
-            clipboard.set_text (this.state.actionLog);
+            var display = Gdk.Display.get_default();
+            var clipboard = display.get_clipboard();
+            clipboard.set_text(this.state.actionLog);
         }
 
         private void onProgressDismissClicked () {
-            if (this.state.actionInProgress) return;
-            this.state.clearActionLog ();
-            this.state.changed ();
+            if (this.state.actionInProgress) {
+                return;
+            }
+            this.state.clearActionLog();
+            this.state.changed();
         }
 
         /*
@@ -207,10 +216,10 @@ namespace Views {
             } else if (app.envVarCount == 0) {
                 summary = "Empty";
             } else {
-                summary = "%d variable%s".printf (
+                summary = "%d variable%s".printf(
                     app.envVarCount, app.envVarCount == 1 ? "" : "s");
             }
-            this.envSummary.set_text (summary);
+            this.envSummary.set_text(summary);
         }
 
         /*
@@ -221,7 +230,7 @@ namespace Views {
             foreach (var row in this.shortcutRows) {
                 this.shortcutsGroup.remove(row);
             }
-            this.shortcutRows = new List<Adw.PreferencesRow>();
+            this.shortcutRows = new GLib.List<Adw.PreferencesRow>();
 
             var shortcuts = Logic.ShortcutStore.listAppShortcuts(app);
             bool hasShortcuts = shortcuts.length() > 0;
@@ -229,7 +238,7 @@ namespace Views {
             this.shortcutsGroup.set_visible(hasShortcuts);
 
             foreach (var shortcut in shortcuts) {
-                this.appendShortcutRow (app, shortcut);
+                this.appendShortcutRow(app, shortcut);
             }
 
         }
@@ -250,38 +259,46 @@ namespace Views {
          * app-mode browsers also work from inside the Flatpak sandbox.
          */
         private void launchShortcut (Logic.AppShortcut shortcut) {
-            Logic.ComposeDeck.launchShortcut (shortcut);
+            Logic.ComposeDeck.launchShortcut(shortcut);
         }
 
         private void onOpenDirClicked () {
             var selected = this.state.selectedApp;
-            if (selected == null) return;
-            Logic.ComposeDeck.openPath (selected.path);
+            if (selected == null) {
+                return;
+            }
+            Logic.ComposeDeck.openPath(selected.path);
         }
 
         private void onComposeClicked () {
             var selected = this.state.selectedApp;
-            if (selected == null) return;
-            Logic.ComposeDeck.openComposeFile (selected.path);
+            if (selected == null) {
+                return;
+            }
+            Logic.ComposeDeck.openComposeFile(selected.path);
         }
 
         private void onPathCopyClicked () {
             var selected = this.state.selectedApp;
-            if (selected == null) return;
-            var display = Gdk.Display.get_default ();
-            var clipboard = display.get_clipboard ();
-            clipboard.set_text (selected.path);
+            if (selected == null) {
+                return;
+            }
+            var display = Gdk.Display.get_default();
+            var clipboard = display.get_clipboard();
+            clipboard.set_text(selected.path);
         }
 
         private void onEnvironmentClicked () {
             var selected = this.state.selectedApp;
-            if (selected == null) return;
-            var dialog = new Views.EnvironmentEditor (selected);
-            dialog.present (this);
+            if (selected == null) {
+                return;
+            }
+            var dialog = new Views.EnvironmentEditor(selected);
+            dialog.present(this);
         }
 
         private Gtk.Window? get_toplevel_window () {
-            var top = this.get_root ();
+            var top = this.get_root();
             if (top != null && top is Gtk.Window) {
                 return (Gtk.Window) top;
             }
@@ -290,19 +307,25 @@ namespace Views {
 
         private void onStartAppClicked () {
             var selected = this.state.selectedApp;
-            if (selected == null) return;
+            if (selected == null) {
+                return;
+            }
             Logic.ComposeDeck.startApp(selected);
         }
 
         private void onStopAppClicked () {
             var selected = this.state.selectedApp;
-            if (selected == null) return;
+            if (selected == null) {
+                return;
+            }
             Logic.ComposeDeck.stopApp(selected);
         }
 
         private void onRestartAppClicked () {
             var selected = this.state.selectedApp;
-            if (selected == null) return;
+            if (selected == null) {
+                return;
+            }
             Logic.ComposeDeck.restartApp(selected);
         }
 
@@ -313,37 +336,41 @@ namespace Views {
          * Wipe removes containers, volumes and images via compose wipe.
          */
         private void setupStopActions () {
-            this.stopActions = new GLib.SimpleActionGroup ();
+            this.stopActions = new GLib.SimpleActionGroup();
 
-            var down = new GLib.SimpleAction ("down", null);
-            down.activate.connect (this.onDownActivated);
-            this.stopActions.add_action (down);
+            var down = new GLib.SimpleAction("down", null);
+            down.activate.connect(this.onDownActivated);
+            this.stopActions.add_action(down);
 
-            var wipe = new GLib.SimpleAction ("wipe", null);
-            wipe.activate.connect (this.onWipeActivated);
-            this.stopActions.add_action (wipe);
+            var wipe = new GLib.SimpleAction("wipe", null);
+            wipe.activate.connect(this.onWipeActivated);
+            this.stopActions.add_action(wipe);
 
-            this.insert_action_group ("stop", this.stopActions);
+            this.insert_action_group("stop", this.stopActions);
         }
 
         private void onDownActivated (GLib.Variant? parameter) {
             var selected = this.state.selectedApp;
-            if (selected == null) return;
-            Logic.ComposeDeck.downApp (selected);
+            if (selected == null) {
+                return;
+            }
+            Logic.ComposeDeck.downApp(selected);
         }
 
         private void onWipeActivated (GLib.Variant? parameter) {
             var selected = this.state.selectedApp;
-            if (selected == null) return;
-            var dialog = new Views.WipeDialog (
+            if (selected == null) {
+                return;
+            }
+            var dialog = new Views.WipeDialog(
                 selected.name);
-            dialog.response.connect ((d, response) => {
+            dialog.response.connect((d, response) => {
                 if (response == "wipe") {
-                    Logic.ComposeDeck.wipeApp (selected);
+                    Logic.ComposeDeck.wipeApp(selected);
                 }
-                d.close ();
+                d.close();
             });
-            dialog.present (this);
+            dialog.present(this);
         }
 
         /*
@@ -351,63 +378,75 @@ namespace Views {
          * The button itself keeps the plain container restart.
          */
         private void setupRestartActions () {
-            this.restartActions = new GLib.SimpleActionGroup ();
+            this.restartActions = new GLib.SimpleActionGroup();
 
-            var recreate = new GLib.SimpleAction ("recreate", null);
-            recreate.activate.connect (this.onRecreateActivated);
-            this.restartActions.add_action (recreate);
+            var recreate = new GLib.SimpleAction("recreate", null);
+            recreate.activate.connect(this.onRecreateActivated);
+            this.restartActions.add_action(recreate);
 
-            var rebuild = new GLib.SimpleAction ("rebuild", null);
-            rebuild.activate.connect (this.onRebuildActivated);
-            this.restartActions.add_action (rebuild);
+            var rebuild = new GLib.SimpleAction("rebuild", null);
+            rebuild.activate.connect(this.onRebuildActivated);
+            this.restartActions.add_action(rebuild);
 
-            var teardown = new GLib.SimpleAction ("teardown", null);
-            teardown.activate.connect (this.onTeardownActivated);
-            this.restartActions.add_action (teardown);
+            var teardown = new GLib.SimpleAction("teardown", null);
+            teardown.activate.connect(this.onTeardownActivated);
+            this.restartActions.add_action(teardown);
 
-            this.insert_action_group ("restart", this.restartActions);
+            this.insert_action_group("restart", this.restartActions);
         }
 
         private void onRecreateActivated (GLib.Variant? parameter) {
             var selected = this.state.selectedApp;
-            if (selected == null) return;
-            Logic.ComposeDeck.recreateApp (selected);
+            if (selected == null) {
+                return;
+            }
+            Logic.ComposeDeck.recreateApp(selected);
         }
 
         private void onRebuildActivated (GLib.Variant? parameter) {
             var selected = this.state.selectedApp;
-            if (selected == null) return;
-            Logic.ComposeDeck.rebuildApp (selected);
+            if (selected == null) {
+                return;
+            }
+            Logic.ComposeDeck.rebuildApp(selected);
         }
 
         private void onTeardownActivated (GLib.Variant? parameter) {
             var selected = this.state.selectedApp;
-            if (selected == null) return;
-            Logic.ComposeDeck.teardownApp (selected);
+            if (selected == null) {
+                return;
+            }
+            Logic.ComposeDeck.teardownApp(selected);
         }
 
         private void onAllocatePortsClicked () {
             var selected = this.state.selectedApp;
-            if (selected == null) return;
-            Logic.ComposeDeck.allocateAppPorts (selected);
+            if (selected == null) {
+                return;
+            }
+            Logic.ComposeDeck.allocateAppPorts(selected);
         }
 
         private void onRemoveOrphansClicked () {
             var selected = this.state.selectedApp;
-            if (selected == null) return;
+            if (selected == null) {
+                return;
+            }
 
             string names = selected.orphanNamesCsv;
-            if (names == "") return;
+            if (names == "") {
+                return;
+            }
 
-            var dialog = new Views.OrphansDialog (
+            var dialog = new Views.OrphansDialog(
                 names);
-            dialog.response.connect ((d, response) => {
+            dialog.response.connect((d, response) => {
                 if (response == "remove") {
-                    Logic.ComposeDeck.removeOrphans (selected);
+                    Logic.ComposeDeck.removeOrphans(selected);
                 }
-                d.close ();
+                d.close();
             });
-            dialog.present (this);
+            dialog.present(this);
         }
 
         private void onRetryClicked () {

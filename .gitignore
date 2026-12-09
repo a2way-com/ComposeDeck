@@ -20,3 +20,6 @@ composedeck
 
 # Docker / podman compose binary (vendored into the flatpak, not tracked)
 docker-compose
+
+# IDEs
+.idea

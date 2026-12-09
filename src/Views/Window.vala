@@ -31,55 +31,79 @@ namespace Views {
             this.set_application(app);
             this.state = Logic.Application.getState();
             this.set_default_size(this.state.windowWidth, this.state.windowHeight);
+            this.close_request.connect(this.persistWindowSize);
+            this.applyCardStyles();
+            this.buildMainLayout();
+            this.state.changed.connect(this.onStateChanged);
+            var shortcuts = new Gtk.EventControllerKey();
+            shortcuts.key_pressed.connect(this.handleKeyPress);
+            ((Gtk.Widget) this).add_controller(shortcuts);
+        }
 
-            this.close_request.connect(() => {
-                if (!this.is_maximized()) {
-                    int width = this.get_width();
-                    int height = this.get_height();
-                    if (width > 0 && height > 0) {
-                        this.state.windowWidth = width;
-                        this.state.windowHeight = height;
-                        this.state.saveSettings();
-                    }
-                }
+        /*
+         * Persists the window size on close, unless maximized or
+         * still unset. Always lets the close proceed.
+         */
+        private bool persistWindowSize () {
+            if (this.is_maximized()) {
                 return false;
-            });
+            }
+            int width = this.get_width();
+            int height = this.get_height();
+            if (width <= 0 || height <= 0) {
+                return false;
+            }
+            this.state.windowWidth = width;
+            this.state.windowHeight = height;
+            this.state.saveSettings();
+            return false;
+        }
 
+        /*
+         * Styles overview cards with a background and no hover
+         * highlight.
+         */
+        private void applyCardStyles () {
             // Style overview cards: background without hover highlight.
             var css = new Gtk.CssProvider();
             css.load_from_resource("/com/a2way/ComposeDeck/style.css");
             var display = Gdk.Display.get_default();
-            if (display != null) {
-                Window.add_provider_for_display(
-                    display,
-                    css,
-                    Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 100
-                );
+            if (display == null) {
+                return;
             }
+            Window.add_provider_for_display(
+                display,
+                css,
+                Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 100
+            );
+        }
 
+        /*
+         * Builds the sidebar, content area and hamburger menu into
+         * the split view.
+         */
+        private void buildMainLayout () {
             this.sidebar = new Sidebar();
             this.contentArea = new ContentArea();
             this.hamburger = new Hamburger(this, this.sidebar.menuButton);
-
             this.sidebarBox.append(this.sidebar);
             this.contentBox.append(this.contentArea);
+        }
 
-            this.state.changed.connect(this.onStateChanged);
-
-            var shortcuts = new Gtk.EventControllerKey();
-            shortcuts.key_pressed.connect((keyval, keycode, mods) => {
-                bool ctrl = (mods & Gdk.ModifierType.CONTROL_MASK) != 0;
-                if (keyval == Gdk.Key.F5 || (ctrl && (keyval == Gdk.Key.r || keyval == Gdk.Key.R))) {
-                    Logic.ComposeDeck.discoverApps();
-                    return true;
-                }
-                if (ctrl && (keyval == Gdk.Key.f || keyval == Gdk.Key.F)) {
-                    this.sidebar.search.grab_focus();
-                    return true;
-                }
-                return false;
-            });
-            ((Gtk.Widget) this).add_controller(shortcuts);
+        /*
+         * Refreshes on F5 or Ctrl+R, focuses search on Ctrl+F.
+         */
+        private bool handleKeyPress (uint keyval, uint keycode, Gdk.ModifierType mods) {
+            bool ctrl = (mods & Gdk.ModifierType.CONTROL_MASK) != 0;
+            if (keyval == Gdk.Key.F5 || (ctrl && (keyval == Gdk.Key.r || keyval == Gdk.Key.R))) {
+                Logic.ComposeDeck.discoverApps();
+                return true;
+            }
+            if (ctrl && (keyval == Gdk.Key.f || keyval == Gdk.Key.F)) {
+                this.sidebar.search.grab_focus();
+                return true;
+            }
+            return false;
         }
 
         /*

@@ -246,28 +246,40 @@ namespace Logic {
                 "org.gnome.Epiphany.WebApp_",
                 "org.gnome.Ephemeral.WebApp_"
             };
-
             foreach (var dirPath in dirs) {
                 foreach (var prefix in prefixes) {
-                    var file = GLib.File.new_for_path(dirPath + "/" + prefix + "composedeck_" + segment + ".desktop");
-                    if (!file.query_exists()) {
-                        continue;
-                    }
-                    try {
-                        file.delete(null);
-                    } catch (GLib.Error e) {
-                        // Ignore.
-                    }
+                    cleanLegacyDesktopFile(dirPath, prefix, segment);
                 }
             }
-
             foreach (var baseDir in profileBases()) {
                 foreach (var prefix in prefixes) {
-                    var profile = GLib.File.new_for_path(baseDir + "/" + prefix + "composedeck_" + segment);
-                    if (profile.query_exists()) {
-                        deleteRecursively(profile);
-                    }
+                    cleanLegacyProfileDir(baseDir, prefix, segment);
                 }
+            }
+        }
+
+        /*
+         * Deletes one legacy portal .desktop file, ignoring failures.
+         */
+        private static void cleanLegacyDesktopFile (string dirPath, string prefix, string segment) {
+            var file = GLib.File.new_for_path(dirPath + "/" + prefix + "composedeck_" + segment + ".desktop");
+            if (!file.query_exists()) {
+                return;
+            }
+            try {
+                file.delete(null);
+            } catch (GLib.Error e) {
+                // Ignore.
+            }
+        }
+
+        /*
+         * Recursively deletes one legacy portal profile folder.
+         */
+        private static void cleanLegacyProfileDir (string baseDir, string prefix, string segment) {
+            var profile = GLib.File.new_for_path(baseDir + "/" + prefix + "composedeck_" + segment);
+            if (profile.query_exists()) {
+                deleteRecursively(profile);
             }
         }
 
@@ -369,20 +381,33 @@ namespace Logic {
                 "org.gnome.Epiphany.WebApp_composedeck_",
                 "org.gnome.Ephemeral.WebApp_composedeck_"
             };
+            cleanLegacyDesktopEntries(dirs, prefixes);
+            cleanLegacyProfileDirs(prefixes);
+        }
 
+        /*
+         * Matches managed legacy portal names by their known prefixes.
+         */
+        private static bool matchesLegacyPrefix (string entry, string[] prefixes) {
+            foreach (var prefix in prefixes) {
+                if (entry.has_prefix(prefix)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /*
+         * Deletes matching legacy portal .desktop files, ignoring
+         * missing directories and individual failures.
+         */
+        private static void cleanLegacyDesktopEntries (string[] dirs, string[] prefixes) {
             foreach (var dirPath in dirs) {
                 try {
                     var handle = GLib.Dir.open(dirPath);
                     string? entry;
                     while ((entry = handle.read_name()) != null) {
-                        bool match = false;
-                        foreach (var prefix in prefixes) {
-                            if (entry.has_prefix(prefix)) {
-                                match = true;
-                                break;
-                            }
-                        }
-                        if (!match) {
+                        if (!matchesLegacyPrefix(entry, prefixes)) {
                             continue;
                         }
                         try {
@@ -395,20 +420,19 @@ namespace Logic {
                     // Directory may not exist.
                 }
             }
+        }
 
+        /*
+         * Recursively deletes matching legacy portal profile folders,
+         * ignoring missing base directories.
+         */
+        private static void cleanLegacyProfileDirs (string[] prefixes) {
             foreach (var baseDir in profileBases()) {
                 try {
                     var handle = GLib.Dir.open(baseDir);
                     string? entry;
                     while ((entry = handle.read_name()) != null) {
-                        bool match = false;
-                        foreach (var prefix in prefixes) {
-                            if (entry.has_prefix(prefix)) {
-                                match = true;
-                                break;
-                            }
-                        }
-                        if (match) {
+                        if (matchesLegacyPrefix(entry, prefixes)) {
                             deleteRecursively(GLib.File.new_for_path(baseDir + "/" + entry));
                         }
                     }
@@ -488,11 +512,9 @@ namespace Logic {
                 state.changed();
                 return 0;
             }
-
             cleanupLegacyPortalEntries();
             string dirPath = GLib.Environment.get_home_dir() + "/.local/share/applications";
             int updated = 0;
-
             var entries = managedShortcutEntries(dirPath, "composedeck-");
             if (entries == null) {
                 state.actionError = "Could not update the existing shortcuts.";
@@ -500,57 +522,90 @@ namespace Logic {
                 return 0;
             }
             foreach (var entry in entries) {
-                string path = dirPath + "/" + entry;
-
-                string? rawText = FileUtil.readText(path);
-                if (rawText == null) {
-                    continue;
-                }
-                string content = rawText;
-                if (!content.contains("X-ComposeDeck-OpenInOwnBrowser=true")) {
-                    continue;
-                }
-
-                string name = "";
-                string icon = "";
-                string url = "";
-                foreach (var line in content.split("\n")) {
-                    if (line.has_prefix("Name=")) {
-                        name = line.substring(5).strip();
-                    } else if (line.has_prefix("Icon=")) {
-                        icon = line.substring(5).strip();
-                    } else if (line.has_prefix("Exec=")) {
-                        url = extractExecUrl(line);
-                    }
-                }
-                if (url == "") {
-                    continue;
-                }
-                if (name == "") {
-                    name = entry.substring(0, entry.length - 8);
-                }
-
-                string fileBase = entry.substring(0, entry.length - 8);
-                string newContent = buildOwnBrowserShortcut(browser, name, icon, url, fileBase);
-                if (newContent == content) {
-                    continue;
-                }
-
-                string? writeError = null;
-                if (FileUtil.writeText(path, newContent, out writeError)) {
-                    if (!browser.profileMode && content.contains("--application-mode") && name != ""
-                        && !webAppProfileShared(name, path)) {
-                        cleanupWebAppProfile(name);
-                    }
+                if (rewriteShortcutEntry(dirPath, entry, browser)) {
                     updated++;
                 }
             }
-
             if (updated > 0) {
                 state.actionSuccess = "Updated %d shortcut%s.".printf(updated, updated == 1 ? "" : "s");
                 state.changed();
             }
             return updated;
+        }
+
+        /*
+         * Rewrites one managed shortcut into the current app-mode
+         * browser form. Returns true when the file was rewritten.
+         */
+        private static bool rewriteShortcutEntry (string dirPath, string entry, WebAppBrowser browser) {
+            string path = dirPath + "/" + entry;
+            string? rawText = FileUtil.readText(path);
+            if (rawText == null) {
+                return false;
+            }
+            string content = rawText;
+            if (!content.contains("X-ComposeDeck-OpenInOwnBrowser=true")) {
+                return false;
+            }
+            string name = "";
+            string icon = "";
+            string url = "";
+            parseShortcutFields(content, out name, out icon, out url);
+            if (url == "") {
+                return false;
+            }
+            string fileBase = entry.substring(0, entry.length - 8);
+            if (name == "") {
+                name = fileBase;
+            }
+            string newContent = buildOwnBrowserShortcut(browser, name, icon, url, fileBase);
+            if (newContent == content) {
+                return false;
+            }
+            return writeRewrittenEntry(path, newContent, browser, content, name);
+        }
+
+        /*
+         * Writes one rebuilt shortcut and cleans the orphaned profile
+         * it replaced. Returns false when nothing was written.
+         */
+        private static bool writeRewrittenEntry (string path, string newContent, WebAppBrowser browser, string content, string name) {
+            string? writeError = null;
+            if (!FileUtil.writeText(path, newContent, out writeError)) {
+                return false;
+            }
+            cleanupStaleProfile(browser, content, name, path);
+            return true;
+        }
+
+        /*
+         * Reads the display name, icon and launch URL out of one
+         * managed .desktop entry.
+         */
+        private static void parseShortcutFields (string content, out string name, out string icon, out string url) {
+            name = "";
+            icon = "";
+            url = "";
+            foreach (var line in content.split("\n")) {
+                if (line.has_prefix("Name=")) {
+                    name = line.substring(5).strip();
+                } else if (line.has_prefix("Icon=")) {
+                    icon = line.substring(5).strip();
+                } else if (line.has_prefix("Exec=")) {
+                    url = extractExecUrl(line);
+                }
+            }
+        }
+
+        /*
+         * Drops the leftover app-mode profile when the rewritten
+         * shortcut no longer needs one of its own.
+         */
+        private static void cleanupStaleProfile (WebAppBrowser browser, string content, string name, string path) {
+            if (!browser.profileMode && content.contains("--application-mode") && name != ""
+                && !webAppProfileShared(name, path)) {
+                cleanupWebAppProfile(name);
+            }
         }
 
         /*
@@ -598,13 +653,50 @@ namespace Logic {
          */
         public static bool savePortShortcut (string appName, uint port, string name, string url, string icon, bool ownBrowser, out string? errorMessage) {
             errorMessage = null;
-            string shortcutName = name != "" ? name : "%s — localhost:%u".printf(appName, port);
-            string shortcutUrl = url != "" ? url : "http://localhost:%u".printf(port);
+            string shortcutName;
+            string shortcutUrl;
+            string shortcutIcon;
+            resolveShortcutFields(appName, port, name, url, icon, out shortcutName, out shortcutUrl, out shortcutIcon);
+            if (!ensureApplicationsDir(out errorMessage)) {
+                return false;
+            }
+            string path;
+            string shortcutFileBase;
+            prepareShortcutPath(appName, port, out path, out shortcutFileBase);
+            string content;
+            string oldProfileName = "";
+            if (ownBrowser) {
+                var browser = resolveOwnedBrowser(out errorMessage);
+                if (browser == null) {
+                    return false;
+                }
+                oldProfileName = migrateOwnedProfile(browser, path, shortcutName);
+                content = buildOwnBrowserShortcut(browser, shortcutName, shortcutIcon, shortcutUrl, shortcutFileBase);
+            } else {
+                content = buildPlainShortcut(shortcutName, shortcutUrl, shortcutIcon);
+            }
+            return writeShortcutFile(path, content, oldProfileName, out errorMessage);
+        }
+
+        /*
+         * Falls back to the app name, a localhost URL and the app
+         * icon for blank fields, and prefixes bare hosts with http.
+         */
+        private static void resolveShortcutFields (string appName, uint port, string name, string url, string icon, out string shortcutName, out string shortcutUrl, out string shortcutIcon) {
+            shortcutName = name != "" ? name : "%s — localhost:%u".printf(appName, port);
+            shortcutUrl = url != "" ? url : "http://localhost:%u".printf(port);
             if (shortcutUrl.index_of("://") < 0) {
                 shortcutUrl = "http://" + shortcutUrl;
             }
-            string shortcutIcon = icon != "" ? icon : "com.a2way.ComposeDeck";
+            shortcutIcon = icon != "" ? icon : "com.a2way.ComposeDeck";
+        }
 
+        /*
+         * Makes sure the user applications folder exists. Returns
+         * false with an error message when it cannot be created.
+         */
+        private static bool ensureApplicationsDir (out string? errorMessage) {
+            errorMessage = null;
             try {
                 var dir = GLib.File.new_for_path(GLib.Environment.get_home_dir() + "/.local/share/applications");
                 if (!dir.query_exists()) {
@@ -614,48 +706,69 @@ namespace Logic {
                 errorMessage = "Could not create the applications folder.";
                 return false;
             }
+            return true;
+        }
 
-            string path = shortcutPathFor(appName, port);
-            string shortcutFileBase = GLib.Path.get_basename(path);
+        /*
+         * Resolves the shortcut path and file base for one app port
+         * and sweeps the legacy portal entry for the same segment.
+         */
+        private static void prepareShortcutPath (string appName, uint port, out string path, out string shortcutFileBase) {
+            path = shortcutPathFor(appName, port);
+            shortcutFileBase = GLib.Path.get_basename(path);
             if (shortcutFileBase.has_suffix(".desktop")) {
                 shortcutFileBase = shortcutFileBase.substring(0, shortcutFileBase.length - 8);
             }
-
             cleanupLegacyPortalEntriesFor(legacySegment(appName, port));
+        }
 
-            string oldProfileName = "";
-            string content;
-            if (ownBrowser) {
-                var browser = WebAppBrowser.resolve(Application.getState().webAppBrowser);
-                if (browser == null) {
-                    errorMessage = "No app-mode browser found. Install Chromium, Chrome, Brave, Edge, Vivaldi, or GNOME Web.";
-                    return false;
-                }
-
-                var existing = GLib.File.new_for_path(path);
-                if (existing.query_exists()) {
-                    string oldName = readAppModeShortcutName(path);
-                    if (oldName != "") {
-                        if (browser.profileMode) {
-                            string newName = shortcutName.replace("\n", " ").replace("\r", " ");
-                            moveWebAppProfile(oldName, newName);
-                        } else {
-                            oldProfileName = oldName;
-                        }
-                    }
-                }
-
-                content = buildOwnBrowserShortcut(browser, shortcutName, shortcutIcon, shortcutUrl, shortcutFileBase);
-            } else {
-                content = buildPlainShortcut(shortcutName, shortcutUrl, shortcutIcon);
+        /*
+         * Resolves the configured app-mode browser. Returns null with
+         * an error message when none is installed.
+         */
+        private static WebAppBrowser? resolveOwnedBrowser (out string? errorMessage) {
+            errorMessage = null;
+            var browser = WebAppBrowser.resolve(Application.getState().webAppBrowser);
+            if (browser == null) {
+                errorMessage = "No app-mode browser found. Install Chromium, Chrome, Brave, Edge, Vivaldi, or GNOME Web.";
             }
+            return browser;
+        }
 
+        /*
+         * Migrates the app-mode profile when the shortcut name moved.
+         * Returns the old profile name when it must be cleaned after
+         * the save, or empty when there is nothing to clean.
+         */
+        private static string migrateOwnedProfile (WebAppBrowser browser, string path, string shortcutName) {
+            var existing = GLib.File.new_for_path(path);
+            if (!existing.query_exists()) {
+                return "";
+            }
+            string oldName = readAppModeShortcutName(path);
+            if (oldName == "") {
+                return "";
+            }
+            if (browser.profileMode) {
+                string newName = shortcutName.replace("\n", " ").replace("\r", " ");
+                moveWebAppProfile(oldName, newName);
+                return "";
+            }
+            return oldName;
+        }
+
+        /*
+         * Writes the shortcut file and cleans the orphaned profile if
+         * the old name is no longer shared. Returns false with an
+         * error message when nothing was written.
+         */
+        private static bool writeShortcutFile (string path, string content, string oldProfileName, out string? errorMessage) {
+            errorMessage = null;
             string? writeError = null;
             if (!FileUtil.writeText(path, content, out writeError)) {
                 errorMessage = "Could not create the application shortcut.";
                 return false;
             }
-
             if (oldProfileName != "" && !webAppProfileShared(oldProfileName, path)) {
                 cleanupWebAppProfile(oldProfileName);
             }
@@ -675,31 +788,57 @@ namespace Logic {
             if (!file.query_exists()) {
                 return null;
             }
+            string name;
+            bool profileMode = readShortcutProfileMode(path, out name);
+            if (!removeShortcutFile(file, out errorMessage)) {
+                return false;
+            }
+            cleanupRemovedShortcut(appName, port, path, profileMode, name);
+            return true;
+        }
 
-            string name = "";
-            bool profileMode = false;
+        /*
+         * Reads the saved name and whether it launched in app mode.
+         */
+        private static bool readShortcutProfileMode (string path, out string name) {
+            name = "";
             string? existingContent = FileUtil.readText(path);
-            if (existingContent != null) {
-                profileMode = existingContent.contains("--application-mode");
-                foreach (var line in existingContent.split("\n")) {
-                    if (line.has_prefix("Name=")) {
-                        name = line.substring(5).strip();
-                    }
+            if (existingContent == null) {
+                return false;
+            }
+            bool profileMode = existingContent.contains("--application-mode");
+            foreach (var line in existingContent.split("\n")) {
+                if (line.has_prefix("Name=")) {
+                    name = line.substring(5).strip();
                 }
             }
+            return profileMode;
+        }
 
+        /*
+         * Deletes the shortcut file, with an error message when the
+         * delete fails.
+         */
+        private static bool removeShortcutFile (GLib.File file, out string? errorMessage) {
+            errorMessage = null;
             try {
                 file.delete(null);
             } catch (GLib.Error e) {
                 errorMessage = "Could not remove the application shortcut.";
                 return false;
             }
+            return true;
+        }
 
+        /*
+         * Cleans the legacy portal entry and the orphaned profile, if
+         * the removed shortcut owned one alone.
+         */
+        private static void cleanupRemovedShortcut (string appName, uint port, string path, bool profileMode, string name) {
             cleanupLegacyPortalEntriesFor(legacySegment(appName, port));
             if (profileMode && name != "" && !webAppProfileShared(name, path)) {
                 cleanupWebAppProfile(name);
             }
-            return true;
         }
     }
 }

@@ -30,38 +30,66 @@ namespace Views {
 
         public EnvironmentEditor (Logic.ComposeApp app) {
             this.app = app;
-            this.windowTitle.set_subtitle(app.name);
+            this.loadDocument(app);
+            this.wireDialogButtons();
+            this.setupApplyCheck();
+            this.populateRows();
+        }
 
+        /*
+         * Loads the app's .env for editing, titling the dialog and
+         * labelling the file path. A read failure toasts instead of
+         * blocking the editor.
+         */
+        private void loadDocument (Logic.ComposeApp app) {
+            this.windowTitle.set_subtitle(app.name);
             string path = Logic.EnvDocument.envPath(app.path);
             this.fileLabel.set_text(path);
-
             string? error;
             this.document = Logic.EnvDocument.load(path, out error);
             if (error != null) {
                 this.toastOverlay.add_toast(
                     new Adw.Toast("Could not read .env: %s".printf(error)));
             }
+        }
 
+        /*
+         * Wires the dialog buttons: cancel, save, add row, example
+         * add and the example picker comment refresh.
+         */
+        private void wireDialogButtons () {
             this.cancelButton.clicked.connect(() => this.close());
             this.saveButton.clicked.connect(this.onSaveClicked);
             this.addButton.clicked.connect(this.onAddClicked);
             this.exampleAddButton.clicked.connect(this.onExampleAddClicked);
             this.exampleDropDown.notify["selected"].connect(this.updateExampleComment);
+        }
 
+        /*
+         * Sets up the recreate-and-apply check from the app's
+         * container state.
+         */
+        private void setupApplyCheck () {
             bool hasContainers = this.app.hasContainers;
-            bool running = app.runningCount > 0;
+            bool running = this.app.runningCount > 0;
             this.applyCheck.set_visible(hasContainers);
             this.applyCheck.set_active(running);
             this.applyCheck.set_tooltip_text(
                 "Runs compose up with --force-recreate, which recreates the containers and starts the app if it is stopped.");
+        }
 
+        /*
+         * Fills the row list alphabetically, then refreshes the empty
+         * state and the example suggestions.
+         */
+        private void populateRows () {
             var entries = this.document.entries();
             entries.sort((a, b) => {
-                int comparison = strcmp(a.key.up(), b.key.up());
+                int comparison = GLib.strcmp(a.key.up(), b.key.up());
                 if (comparison != 0) {
                     return comparison;
                 }
-                return strcmp(a.key, b.key);
+                return GLib.strcmp(a.key, b.key);
             });
             foreach (var line in entries) {
                 this.appendRow(line);

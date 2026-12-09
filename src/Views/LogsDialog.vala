@@ -22,16 +22,31 @@ namespace Views {
             this.containerName = containerName;
             this.serviceName = serviceName;
             this.dialogParent = parentWindow;
-
             this.set_heading("Logs — %s".printf(this.serviceName));
+            this.setupTailSelector();
+            this.wireDialogButtons();
+            this.add_response("close", "Close");
+            this.set_default_response("close");
+            this.set_close_response("close");
+            this.loadLogs(200);
+        }
 
+        /*
+         * Builds the tail-length drop-down, defaulting to 200 lines.
+         */
+        private void setupTailSelector () {
             var tailModel = new Gtk.StringList(null);
             tailModel.append("200 lines");
             tailModel.append("1000 lines");
             tailModel.append("All");
             this.tailDrop.set_model(tailModel);
             this.tailDrop.set_selected(0);
+        }
 
+        /*
+         * Wires refresh, tail change, copy and save.
+         */
+        private void wireDialogButtons () {
             this.refreshButton.clicked.connect(() => {
                 this.loadLogs(this.logsTailForIndex(this.tailDrop.get_selected()));
             });
@@ -43,12 +58,6 @@ namespace Views {
                 display.get_clipboard().set_text(this.logText());
             });
             this.saveButton.clicked.connect(this.saveLogsToFile);
-
-            this.add_response("close", "Close");
-            this.set_default_response("close");
-            this.set_close_response("close");
-
-            this.loadLogs(200);
         }
 
         private int logsTailForIndex (uint index) {

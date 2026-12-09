@@ -34,35 +34,39 @@ namespace Logic {
         public static bool fetchApps (out GLib.List<ComposeApp> apps, GLib.HashTable<string, bool> failedPaths) {
             apps = new GLib.List<ComposeApp>();
             string appsDir = Application.getState().appsDir;
+            string? sock;
+            GLib.List<AppService> allContainers;
+            bool queryOk;
+            bool reachable = probeEngineContainers(out sock, out allContainers, out queryOk);
+            scanAppsDirectory(appsDir, allContainers, queryOk, failedPaths, apps);
+            sortAppsByName(apps);
+            return reachable;
+        }
 
-            // Probe the engine once; if it's unreachable every app looks empty.
+        /*
+         * Probes the engine once and lists every container unfiltered;
+         * each app picks its own containers from the origin labels
+         * below. Returns reachability; an unreachable engine makes
+         * every app look empty.
+         */
+        private static bool probeEngineContainers (out string? sock, out GLib.List<AppService> allContainers, out bool queryOk) {
             bool reachable = ComposeService.ensureService();
-            string? sock = reachable ? ComposeService.activeSocketPath() : null;
+            sock = reachable ? ComposeService.activeSocketPath() : null;
+            allContainers = ContainerApi.listContainers(sock, out queryOk);
+            return reachable;
+        }
 
-            /*
-             * One unfiltered container list serves every app; each app
-             * picks its own containers from the origin labels below.
-             */
-            bool queryOk = false;
-            var allContainers = ContainerApi.listContainers(sock, out queryOk);
-
+        /*
+         * Scans the apps folder for compose projects, skipping hidden
+         * entries, non-directories and folders without a compose
+         * file. A missing folder simply yields no apps.
+         */
+        private static void scanAppsDirectory (string appsDir, GLib.List<AppService> allContainers, bool queryOk, GLib.HashTable<string, bool> failedPaths, GLib.List<ComposeApp> apps) {
             try {
                 var handle = GLib.Dir.open(appsDir);
                 string? entry;
                 while ((entry = handle.read_name()) != null) {
-                    if (entry == null || entry.has_prefix(".")) {
-                        continue;
-                    }
-                    string path = appsDir + "/" + entry;
-                    var file = GLib.File.new_for_path(path);
-                    if (file.query_file_type(FileQueryInfoFlags.NOFOLLOW_SYMLINKS) != FileType.DIRECTORY) {
-                        continue;
-                    }
-                    if (ComposeYaml.composeFilePath(path) == null) {
-                        continue;
-                    }
-
-                    var app = buildApp(entry, path, allContainers, queryOk, failedPaths);
+                    var app = tryBuildApp(appsDir, entry, allContainers, queryOk, failedPaths);
                     if (app != null) {
                         apps.append(app);
                     }
@@ -70,7 +74,31 @@ namespace Logic {
             } catch (GLib.Error e) {
                 // ~/Apps/ may not exist yet
             }
+        }
 
+        /*
+         * Builds one app from a folder entry, or null when the entry
+         * is not a compose project directory.
+         */
+        private static ComposeApp? tryBuildApp (string appsDir, string? entry, GLib.List<AppService> allContainers, bool queryOk, GLib.HashTable<string, bool> failedPaths) {
+            if (entry == null || entry.has_prefix(".")) {
+                return null;
+            }
+            string path = appsDir + "/" + entry;
+            var file = GLib.File.new_for_path(path);
+            if (file.query_file_type(FileQueryInfoFlags.NOFOLLOW_SYMLINKS) != FileType.DIRECTORY) {
+                return null;
+            }
+            if (ComposeYaml.composeFilePath(path) == null) {
+                return null;
+            }
+            return buildApp(entry, path, allContainers, queryOk, failedPaths);
+        }
+
+        /*
+         * Sorts apps by name for a stable sidebar.
+         */
+        private static void sortAppsByName (GLib.List<ComposeApp> apps) {
             apps.sort((a, b) => {
                 if (a.name < b.name) {
                     return -1;
@@ -80,8 +108,12 @@ namespace Logic {
                 }
                 return 0;
             });
-            return reachable;
         }
+        /*
+         * Builds one discovered app: declared services, orphans,
+         * enrichment, counts, ordering, and environment summary.
+         * Returns null when the folder holds no compose project.
+         */
         /*
          * Builds one discovered app: declared services, orphans,
          * enrichment, counts, ordering, and environment summary.
@@ -91,23 +123,43 @@ namespace Logic {
             if (!queryOk) {
                 failedPaths.insert(path, true);
             }
-
-            /*
-             * Services declared in the compose files but with no
-             * container yet, so they can be surfaced and created.
-             */
             var declared = ComposeYaml.scanServiceNames(path);
+            var declaredNames = declaredNameSet(declared);
+            var services = selectAppContainers(allContainers, path);
+            int orphanCount = markOrphans(services, declared, declaredNames);
+            appendMissingServices(services, declared);
+            ComposeYaml.enrichDeclaredServices(path, services);
+            int runningCount = countRunning(services);
+            var app = new ComposeApp(entry, path, runningCount > 0);
+            app.projectName = resolveProjectName(path, services);
+            app.runningCount = runningCount;
+            app.serviceCount = (int) services.length();
+            app.orphanCount = orphanCount;
+            app.services = (owned) services;
+            sortServicesAlphabetically(app.services);
+            unowned GLib.List<AppService> current = app.services;
+            app.services = orderByComposeFile(current, declared);
+            refreshAppEnvironment(app);
+            return app;
+        }
+
+        /*
+         * Indexes declared service names for membership checks below.
+         */
+        private static GLib.HashTable<string, bool> declaredNameSet (GLib.List<string> declared) {
             var declaredNames = new GLib.HashTable<string, bool>(GLib.str_hash, GLib.str_equal);
             foreach (var name in declared) {
                 declaredNames.insert(name, true);
             }
+            return declaredNames;
+        }
 
-            var services = selectAppContainers(allContainers, path);
-
-            /*
-             * Containers whose service is no longer in the compose
-             * file are orphans; keep them visible until removed.
-             */
+        /*
+         * Flags containers whose service is no longer in the compose
+         * file as orphans; they stay visible until removed. Returns
+         * the orphan count.
+         */
+        private static int markOrphans (GLib.List<AppService> services, GLib.List<string> declared, GLib.HashTable<string, bool> declaredNames) {
             int orphanCount = 0;
             foreach (var svc in services) {
                 if (declared.length() == 0 || svc.containerName == "") {
@@ -119,7 +171,14 @@ namespace Logic {
                 svc.orphan = true;
                 orphanCount++;
             }
+            return orphanCount;
+        }
 
+        /*
+         * Adds "Not created" entries for declared services the engine
+         * knows nothing about yet, so they can be surfaced and created.
+         */
+        private static void appendMissingServices (GLib.List<AppService> services, GLib.List<string> declared) {
             var existingNames = new GLib.HashTable<string, bool>(GLib.str_hash, GLib.str_equal);
             foreach (var svc in services) {
                 existingNames.insert(svc.name, true);
@@ -131,43 +190,39 @@ namespace Logic {
                     services.append(missing);
                 }
             }
+        }
 
-            /*
-             * Declared image and ports for services the engine
-             * knows nothing about yet, so a never-run app still
-             * shows checkable rows and shortcut actions.
-             */
-            ComposeYaml.enrichDeclaredServices(path, services);
-
+        /*
+         * Counts the running services of one app.
+         */
+        private static int countRunning (GLib.List<AppService> services) {
             int runningCount = 0;
             foreach (var svc in services) {
                 if (svc.running) {
                     runningCount++;
                 }
             }
-            bool anyRunning = runningCount > 0;
-            var app = new ComposeApp(entry, path, anyRunning);
+            return runningCount;
+        }
 
-            /*
-             * The live project label when anything runs, the file
-             * fallback for dormant apps.
-             */
-            string projectName = "";
+        /*
+         * Picks the live project label when anything runs, falling back
+         * to the compose file project name for dormant apps.
+         */
+        private static string resolveProjectName (string path, GLib.List<AppService> services) {
             foreach (var svc in services) {
                 if (svc.projectLabel != "") {
-                    projectName = svc.projectLabel;
-                    break;
+                    return svc.projectLabel;
                 }
             }
-            if (projectName == "") {
-                projectName = ComposeYaml.composeProjectName(path);
-            }
-            app.projectName = projectName;
-            app.runningCount = runningCount;
-            app.serviceCount = (int) services.length();
-            app.orphanCount = orphanCount;
-            app.services = (owned) services;
-            app.services.sort((a, b) => {
+            return ComposeYaml.composeProjectName(path);
+        }
+
+        /*
+         * Sorts services alphabetically as the fallback order.
+         */
+        private static void sortServicesAlphabetically (GLib.List<AppService> services) {
+            services.sort((a, b) => {
                 if (a.name < b.name) {
                     return -1;
                 }
@@ -176,33 +231,30 @@ namespace Logic {
                 }
                 return 0;
             });
+        }
 
-            /*
-             * Reorder by compose file order; unknown services stay
-             * in the alphabetical fallback order.
-             */
-            if (declared.length() > 0) {
-                var ordered = new GLib.List<AppService>();
-                var used = new GLib.HashTable<string, bool>(GLib.str_hash, GLib.str_equal);
-                foreach (var name in declared) {
-                    foreach (var svc in app.services) {
-                        if (svc.name == name && !used.contains(name)) {
-                            ordered.append(svc);
-                            used.insert(name, true);
-                            break;
-                        }
-                    }
-                }
-                foreach (var svc in app.services) {
-                    if (!used.contains(svc.name)) {
+        /*
+         * Reorders services by compose file order; unknown services
+         * stay in the alphabetical fallback order.
+         */
+        private static GLib.List<AppService> orderByComposeFile (GLib.List<AppService> services, GLib.List<string> declared) {
+            var ordered = new GLib.List<AppService>();
+            var used = new GLib.HashTable<string, bool>(GLib.str_hash, GLib.str_equal);
+            foreach (var name in declared) {
+                foreach (var svc in services) {
+                    if (svc.name == name && !used.contains(name)) {
                         ordered.append(svc);
+                        used.insert(name, true);
+                        break;
                     }
                 }
-                app.services = (owned) ordered;
             }
-
-            refreshAppEnvironment(app);
-            return app;
+            foreach (var svc in services) {
+                if (!used.contains(svc.name)) {
+                    ordered.append(svc);
+                }
+            }
+            return ordered;
         }
 
         /*
@@ -309,30 +361,39 @@ namespace Logic {
             refreshMutex.unlock();
 
             ActionRunner.runDetached(() => {
-                var failedPaths = new GLib.HashTable<string, bool>(GLib.str_hash, GLib.str_equal);
-                GLib.List<ComposeApp> apps;
-                bool reachable = fetchApps(out apps, failedPaths);
-
-                bool scheduleAgain = false;
-                GLib.MainContext.default().invoke(() => {
-                    applyApps((owned) apps, failedPaths, reachable);
-                    Application.getState().changed();
-
-                    refreshMutex.lock();
-                    if (refreshQueued) {
-                        refreshQueued = false;
-                        scheduleAgain = true;
-                    }
-                    refreshInProgress = false;
-                    refreshMutex.unlock();
-
-                    if (scheduleAgain) {
-                        discoverApps();
-                    }
-                    return false;
-                });
-                return 0;
+                return discoverAppsInBackground();
             });
+        }
+
+        /*
+         * Runs one discovery pass on a worker thread: fetch every app,
+         * then publish the result on the GTK main thread. A queued
+         * follow-up refresh runs right after this one.
+         */
+        private static int discoverAppsInBackground () {
+            var failedPaths = new GLib.HashTable<string, bool>(GLib.str_hash, GLib.str_equal);
+            GLib.List<ComposeApp> apps;
+            bool reachable = fetchApps(out apps, failedPaths);
+
+            bool scheduleAgain = false;
+            GLib.MainContext.default().invoke(() => {
+                applyApps((owned) apps, failedPaths, reachable);
+                Application.getState().changed();
+
+                refreshMutex.lock();
+                if (refreshQueued) {
+                    refreshQueued = false;
+                    scheduleAgain = true;
+                }
+                refreshInProgress = false;
+                refreshMutex.unlock();
+
+                if (scheduleAgain) {
+                    discoverApps();
+                }
+                return false;
+            });
+            return 0;
         }
 
         /*

@@ -118,29 +118,65 @@ namespace Logic {
          * recovered the run.
          */
         private static bool tryShortNameFallback (string path, string[] primary, string[] fallback, string? stdinText, string primaryOutput, string fallbackOutput, LogLineFunc? onLine, GLib.List<string> details, out string retryPrimaryOutput, out string retryFallbackOutput) {
-            retryPrimaryOutput = "";
-            retryFallbackOutput = "";
-            if (ComposeService.activeEngineType() != ContainerEngine.PODMAN) {
+            string registry;
+            string? retryEnv = prepareRetryEnv(primaryOutput, fallbackOutput, onLine, out registry);
+            if (retryEnv == null) {
+                retryPrimaryOutput = "";
+                retryFallbackOutput = "";
                 return false;
+            }
+            if (runShortNameRetry(path, primary, fallback, stdinText, onLine, retryEnv, out retryPrimaryOutput, out retryFallbackOutput)) {
+                return true;
+            }
+            collectRetryDetails(primaryOutput, fallbackOutput, retryPrimaryOutput, retryFallbackOutput, details);
+            return false;
+        }
+
+        /*
+         * Prepares the registry-fallback retry: Podman only, only for
+         * short-name failures, and only with a fallback config. Returns
+         * the extra env assignment, or null when no retry applies.
+         */
+        private static string? prepareRetryEnv (string primaryOutput, string fallbackOutput, LogLineFunc? onLine, out string registry) {
+            registry = "";
+            if (ComposeService.activeEngineType() != ContainerEngine.PODMAN) {
+                return null;
             }
             if (!isShortNameFailure(primaryOutput) && !isShortNameFailure(fallbackOutput)) {
-                return false;
+                return null;
             }
-            string registry = ComposeService.shortNameFallbackValue();
+            registry = ComposeService.shortNameFallbackValue();
             string? conf = registry != "" ? ensureFallbackConf(registry) : null;
             if (conf == null) {
-                return false;
+                return null;
             }
             if (onLine != null) {
                 onLine("Retrying with registry fallback (%s)…".printf(registry));
             }
-            string retryEnv = "--env=CONTAINERS_REGISTRIES_CONF=" + conf;
+            return "--env=CONTAINERS_REGISTRIES_CONF=" + conf;
+        }
+
+        /*
+         * Retries the compose run against the fallback registry, first
+         * with the primary binary then the fallback one.
+         */
+        private static bool runShortNameRetry (string path, string[] primary, string[] fallback, string? stdinText, LogLineFunc? onLine, string retryEnv, out string retryPrimaryOutput, out string retryFallbackOutput) {
+            retryPrimaryOutput = "";
+            retryFallbackOutput = "";
             if (runCompose(path, withEnv(primary, retryEnv), out retryPrimaryOutput, stdinText, onLine) == 0) {
                 return true;
             }
             if (runCompose(path, withEnv(fallback, retryEnv), out retryFallbackOutput, stdinText, onLine) == 0) {
                 return true;
             }
+            return false;
+        }
+
+        /*
+         * Keeps every distinct retry tail for the error toast, so the
+         * fallback tail cannot hide the primary's cause.
+         */
+        private static void collectRetryDetails (string primaryOutput, string fallbackOutput, string retryPrimaryOutput, string retryFallbackOutput, GLib.List<string> details) {
             if (retryPrimaryOutput != "" && retryPrimaryOutput != primaryOutput &&
                 retryPrimaryOutput != fallbackOutput) {
                 details.append(composeDetail(retryPrimaryOutput));
@@ -149,7 +185,6 @@ namespace Logic {
                 retryFallbackOutput != fallbackOutput && retryFallbackOutput != retryPrimaryOutput) {
                 details.append(composeDetail(retryFallbackOutput));
             }
-            return false;
         }
 
         /*
@@ -161,6 +196,18 @@ namespace Logic {
          */
         private static void finishWithFailure (string subcommand, string path, string primaryOutput, string fallbackOutput, string retryPrimaryOutput, string retryFallbackOutput, GLib.List<string> details, out string? detail) {
             detail = null;
+            logDistinctOutputs(subcommand, path, primaryOutput, fallbackOutput, retryPrimaryOutput, retryFallbackOutput);
+            string report = joinFailureDetails(details);
+            if (report != "") {
+                detail = report;
+            }
+        }
+
+        /*
+         * Logs every distinct full output for diagnosis, capping each
+         * at 2000 chars.
+         */
+        private static void logDistinctOutputs (string subcommand, string path, string primaryOutput, string fallbackOutput, string retryPrimaryOutput, string retryFallbackOutput) {
             var seen = new GLib.HashTable<string, bool>(GLib.str_hash, GLib.str_equal);
             foreach (var full in new string[] { primaryOutput, fallbackOutput, retryPrimaryOutput, retryFallbackOutput }) {
                 string text = full.strip();
@@ -173,6 +220,13 @@ namespace Logic {
                 }
                 GLib.warning("compose %s failed for %s: %s", subcommand, path, text);
             }
+        }
+
+        /*
+         * Folds the collected detail tails into one toast-sized
+         * report, capped with an ellipsis.
+         */
+        private static string joinFailureDetails (GLib.List<string> details) {
             string report = "";
             foreach (var part in details) {
                 if (part == "") {
@@ -186,9 +240,7 @@ namespace Logic {
             if (report.length > 450) {
                 report = report.substring(0, 450) + "…";
             }
-            if (report != "") {
-                detail = report;
-            }
+            return report;
         }
 
         /*
@@ -210,56 +262,90 @@ namespace Logic {
             output = "";
             var full = new GLib.StringBuilder();
             try {
-                GLib.SubprocessFlags flags =
-                    GLib.SubprocessFlags.STDOUT_PIPE | GLib.SubprocessFlags.STDERR_MERGE;
+                var process = spawnComposeProcess(path, argv, stdinText);
                 if (stdinText != null) {
-                    flags |= GLib.SubprocessFlags.STDIN_PIPE;
+                    feedComposeStdin(process, stdinText);
                 }
-                var launcher = new GLib.SubprocessLauncher(flags);
-                launcher.set_cwd(path);
-                var process = launcher.spawnv(argv);
-                if (stdinText != null) {
-                    try {
-                        var stdinPipe = process.get_stdin_pipe();
-                        if (stdinPipe != null) {
-                            uint8[] bytes = stdinText.data[0:stdinText.length];
-                            stdinPipe.write_all(bytes, null);
-                            stdinPipe.close(null);
-                        }
-                    } catch (GLib.Error e) {
-                        /*
-                         * The override is best-effort; the run below
-                         * reports the real failure.
-                         */
-                    }
-                }
-                try {
-                    var stdoutPipe = process.get_stdout_pipe();
-                    if (stdoutPipe != null) {
-                        var dis = new GLib.DataInputStream(stdoutPipe);
-                        string? rawLine = null;
-                        while ((rawLine = dis.read_line_utf8(null)) != null) {
-                            full.append(rawLine + "\n");
-                            string stripped = rawLine.strip();
-                            if (stripped != "" && onLine != null) {
-                                onLine(stripped);
-                            }
-                        }
-                    }
-                } catch (GLib.Error e) {
-                    // A read failure surfaces as a failed run below.
-                }
+                drainComposeOutput(process, full, onLine);
                 process.wait(null);
                 output = full.str.strip();
                 return process.get_exit_status();
             } catch (GLib.Error e) {
-                string message = e.message.strip();
-                output = message;
-                if (onLine != null && message != "") {
-                    onLine(message);
-                }
-                return -1;
+                return reportComposeFailure(e, onLine, out output);
             }
+        }
+
+        /*
+         * Spawns the compose process with piped output, and a piped
+         * stdin when an override document must be fed to it.
+         */
+        private static GLib.Subprocess spawnComposeProcess (string path, string[] argv, string? stdinText) throws GLib.Error {
+            GLib.SubprocessFlags flags = GLib.SubprocessFlags.STDOUT_PIPE | GLib.SubprocessFlags.STDERR_MERGE;
+            if (stdinText != null) {
+                flags |= GLib.SubprocessFlags.STDIN_PIPE;
+            }
+            var launcher = new GLib.SubprocessLauncher(flags);
+            launcher.set_cwd(path);
+            return launcher.spawnv(argv);
+        }
+
+        /*
+         * Feeds the stdin override document. Best-effort: the run
+         * below reports the real failure.
+         */
+        private static void feedComposeStdin (GLib.Subprocess process, string stdinText) {
+            try {
+                var stdinPipe = process.get_stdin_pipe();
+                if (stdinPipe == null) {
+                    return;
+                }
+                uint8[] bytes = stdinText.data[0:stdinText.length];
+                stdinPipe.write_all(bytes, null);
+                stdinPipe.close(null);
+            } catch (GLib.Error e) {
+                /*
+                 * The override is best-effort; the run below
+                 * reports the real failure.
+                 */
+            }
+        }
+
+        /*
+         * Drains process output into the capture buffer with live
+         * lines to the log. A read failure surfaces as a failed run
+         * below.
+         */
+        private static void drainComposeOutput (GLib.Subprocess process, GLib.StringBuilder full, LogLineFunc? onLine) {
+            try {
+                var stdoutPipe = process.get_stdout_pipe();
+                if (stdoutPipe == null) {
+                    return;
+                }
+                var dis = new GLib.DataInputStream(stdoutPipe);
+                string? rawLine = null;
+                while ((rawLine = dis.read_line_utf8(null)) != null) {
+                    full.append(rawLine + "\n");
+                    string stripped = rawLine.strip();
+                    if (stripped != "" && onLine != null) {
+                        onLine(stripped);
+                    }
+                }
+            } catch (GLib.Error e) {
+                // A read failure surfaces as a failed run below.
+            }
+        }
+
+        /*
+         * Maps a spawn failure to output text and a -1 status,
+         * echoing the message to the log when it is not empty.
+         */
+        private static int reportComposeFailure (GLib.Error e, LogLineFunc? onLine, out string output) {
+            string message = e.message.strip();
+            output = message;
+            if (onLine != null && message != "") {
+                onLine(message);
+            }
+            return -1;
         }
 
         /*
@@ -431,38 +517,18 @@ namespace Logic {
 
         public static bool runComposeCommand (string path, string subcommand, bool forceRecreate, bool build, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            string? filePath = ComposeYaml.composeFilePath(path);
+            string? filePath = resolveComposeFile(path, onLine);
             if (filePath == null) {
-                if (onLine != null) {
-                    onLine("No compose file found.");
-                }
                 return false;
             }
-            if (!ComposeService.ensureService()) {
-                if (onLine != null) {
-                    onLine("No container engine reachable.");
-                }
-                return false;
-            }
-
-            ContainerEngine engine = ComposeService.activeEngineType();
             string cli;
             string fallbackCli;
-            if (engine == ContainerEngine.PODMAN) {
-                cli = "podman";
-                fallbackCli = "podman-compose";
-            } else if (engine == ContainerEngine.DOCKER) {
-                cli = "docker";
-                fallbackCli = "docker-compose";
-            } else {
+            if (!selectComposeClis(out cli, out fallbackCli)) {
                 return false;
             }
-
-            string directoryArg = "--directory=" + path;
-            string[] tail = composeTail(subcommand, forceRecreate, build);
-            string[] primary = composeArgv(cli, directoryArg, filePath, tail);
-            string[] fallback = composeArgv(fallbackCli, directoryArg, filePath, tail);
-
+            string[] primary;
+            string[] fallback;
+            buildComposeArgvs(cli, fallbackCli, path, filePath, subcommand, forceRecreate, build, out primary, out fallback);
             string? overrideStdin;
             applyPodmanScope(path, ref primary, ref fallback, out overrideStdin);
             if (onLine != null) {
@@ -471,18 +537,85 @@ namespace Logic {
             var details = new GLib.List<string>();
             string primaryOutput;
             string fallbackOutput;
+            string retryPrimaryOutput = "";
+            string retryFallbackOutput = "";
+            if (runComposeAttempts(path, primary, fallback, cli, fallbackCli, overrideStdin, onLine, out details, out primaryOutput, out fallbackOutput, out retryPrimaryOutput, out retryFallbackOutput)) {
+                return true;
+            }
+            finishWithFailure(subcommand, path, primaryOutput, fallbackOutput, retryPrimaryOutput, retryFallbackOutput, details, out detail);
+            return false;
+        }
+
+        /*
+         * Runs the primary compose invocation and the short-name
+         * fallback, stopping at the first success. Retry outputs stay
+         * empty unless the fallback ran.
+         */
+        private static bool runComposeAttempts (string path, string[] primary, string[] fallback, string cli, string fallbackCli, string? overrideStdin, LogLineFunc? onLine, out GLib.List<string> details, out string primaryOutput, out string fallbackOutput, out string retryPrimaryOutput, out string retryFallbackOutput) {
+            details = new GLib.List<string>();
+            retryPrimaryOutput = "";
+            retryFallbackOutput = "";
             if (runWithFallback(path, primary, fallback, cli, fallbackCli, overrideStdin, onLine, out primaryOutput, out fallbackOutput, details)) {
                 return true;
             }
-
-            string retryPrimaryOutput;
-            string retryFallbackOutput;
             if (tryShortNameFallback(path, primary, fallback, overrideStdin, primaryOutput, fallbackOutput, onLine, details, out retryPrimaryOutput, out retryFallbackOutput)) {
                 return true;
             }
-
-            finishWithFailure(subcommand, path, primaryOutput, fallbackOutput, retryPrimaryOutput, retryFallbackOutput, details, out detail);
             return false;
+        }
+
+        /*
+         * Resolves the compose file and a reachable engine, reporting
+         * the stop reason through the log when either is missing.
+         * Returns null when the command cannot run.
+         */
+        private static string? resolveComposeFile (string path, LogLineFunc? onLine) {
+            string? filePath = ComposeYaml.composeFilePath(path);
+            if (filePath == null) {
+                if (onLine != null) {
+                    onLine("No compose file found.");
+                }
+                return null;
+            }
+            if (!ComposeService.ensureService()) {
+                if (onLine != null) {
+                    onLine("No container engine reachable.");
+                }
+                return null;
+            }
+            return filePath;
+        }
+
+        /*
+         * Picks the compose CLIs for the active engine. Returns false
+         * for an unknown engine, which callers treat as a failure.
+         */
+        private static bool selectComposeClis (out string cli, out string fallbackCli) {
+            ContainerEngine engine = ComposeService.activeEngineType();
+            if (engine == ContainerEngine.PODMAN) {
+                cli = "podman";
+                fallbackCli = "podman-compose";
+                return true;
+            }
+            if (engine == ContainerEngine.DOCKER) {
+                cli = "docker";
+                fallbackCli = "docker-compose";
+                return true;
+            }
+            cli = "";
+            fallbackCli = "";
+            return false;
+        }
+
+        /*
+         * Builds the primary and fallback compose argv from the tail
+         * for one action.
+         */
+        private static void buildComposeArgvs (string cli, string fallbackCli, string path, string filePath, string subcommand, bool forceRecreate, bool build, out string[] primary, out string[] fallback) {
+            string directoryArg = "--directory=" + path;
+            string[] tail = composeTail(subcommand, forceRecreate, build);
+            primary = composeArgv(cli, directoryArg, filePath, tail);
+            fallback = composeArgv(fallbackCli, directoryArg, filePath, tail);
         }
 
         public static bool composeUp (string path, out string? detail, LogLineFunc? onLine = null) {

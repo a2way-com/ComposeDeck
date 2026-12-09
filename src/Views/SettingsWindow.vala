@@ -102,14 +102,30 @@ namespace Views {
         }
 
         private void setupFallbackRow () {
+            this.fallbackRow.set_model(this.buildFallbackModel());
+            this.restoreFallbackSelection();
+            this.wireFallbackSelection();
+            this.wireCustomFallbackEntry();
+        }
+
+        /*
+         * Builds the registry drop-down model.
+         */
+        private Gtk.StringList buildFallbackModel () {
             var fallbackModel = new Gtk.StringList(null);
             fallbackModel.append("Docker Hub (docker.io)");
             fallbackModel.append("Quay.io");
             fallbackModel.append("GitHub (ghcr.io)");
             fallbackModel.append("Custom…");
             fallbackModel.append("Off");
-            this.fallbackRow.set_model(fallbackModel);
+            return fallbackModel;
+        }
 
+        /*
+         * Restores the saved selection and the custom field, showing
+         * the field only on the Custom row.
+         */
+        private void restoreFallbackSelection () {
             string current = this.state.shortNameFallback;
             int selected = SettingsWindow.fallbackIndexFor(current);
             if (this.state.shortNameFallbackCustom != "") {
@@ -119,7 +135,13 @@ namespace Views {
             }
             this.fallbackCustomRow.set_visible(selected == 3);
             this.fallbackRow.set_selected((uint) selected);
+        }
 
+        /*
+         * Applies row picks: known hosts and Off apply directly,
+         * Custom reads the field below.
+         */
+        private void wireFallbackSelection () {
             this.fallbackRow.notify["selected"].connect(() => {
                 int index = (int) this.fallbackRow.get_selected();
                 if (index < 0 || index >= this.fallbackValues.length) {
@@ -134,6 +156,13 @@ namespace Views {
                     this.applyCustomFallback();
                 }
             });
+        }
+
+        /*
+         * Reapplies the custom value while it is being typed on the
+         * Custom row.
+         */
+        private void wireCustomFallbackEntry () {
             this.fallbackCustomRow.notify["text"].connect(() => {
                 if ((int) this.fallbackRow.get_selected() == 3) {
                     this.applyCustomFallback();
@@ -181,23 +210,44 @@ namespace Views {
         private void setupBrowserRow () {
             Logic.WebAppBrowser.invalidateDetection();
             var browsers = Logic.WebAppBrowser.detect();
-
             if (browsers.length() == 0) {
-                if (this.state.webAppBrowser != "") {
-                    this.state.webAppBrowser = "";
-                    this.state.saveSettings();
-                }
-                this.browserRow.set_sensitive(false);
-                this.browserRow.set_subtitle("No app-mode browser found");
+                this.disableBrowserRow();
                 return;
             }
+            this.browserRow.set_model(this.buildBrowserModel(browsers));
+            this.browserRow.set_selected((uint) this.selectInitialBrowser(browsers));
+            this.wireBrowserSelection(browsers);
+        }
 
+        /*
+         * Disables the row when no app-mode browser is installed,
+         * clearing a stale selection first.
+         */
+        private void disableBrowserRow () {
+            if (this.state.webAppBrowser != "") {
+                this.state.webAppBrowser = "";
+                this.state.saveSettings();
+            }
+            this.browserRow.set_sensitive(false);
+            this.browserRow.set_subtitle("No app-mode browser found");
+        }
+
+        /*
+         * Builds the drop-down model from the detected browsers.
+         */
+        private Gtk.StringList buildBrowserModel (GLib.List<Logic.WebAppBrowser> browsers) {
             var browserModel = new Gtk.StringList(null);
             foreach (var browser in browsers) {
                 browserModel.append(browser.name);
             }
-            this.browserRow.set_model(browserModel);
+            return browserModel;
+        }
 
+        /*
+         * Finds the saved browser in the list, falling back to the
+         * first one and rewriting shortcuts when nothing matches.
+         */
+        private int selectInitialBrowser (GLib.List<Logic.WebAppBrowser> browsers) {
             int browserIndex = -1;
             int index = 0;
             foreach (var browser in browsers) {
@@ -206,14 +256,19 @@ namespace Views {
                 }
                 index++;
             }
-            if (browserIndex < 0) {
-                browserIndex = 0;
-                this.state.webAppBrowser = browsers.nth_data(0).id;
-                this.state.saveSettings();
-                Logic.ShortcutStore.rewriteAppShortcuts();
+            if (browserIndex >= 0) {
+                return browserIndex;
             }
-            this.browserRow.set_selected((uint) browserIndex);
+            this.state.webAppBrowser = browsers.nth_data(0).id;
+            this.state.saveSettings();
+            Logic.ShortcutStore.rewriteAppShortcuts();
+            return 0;
+        }
 
+        /*
+         * Applies the newly picked browser and rewrites shortcuts.
+         */
+        private void wireBrowserSelection (GLib.List<Logic.WebAppBrowser> browsers) {
             this.browserRow.notify["selected"].connect(() => {
                 int selected = (int) this.browserRow.get_selected();
                 if (selected >= 0 && selected < (int) browsers.length()) {

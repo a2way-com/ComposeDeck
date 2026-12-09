@@ -23,67 +23,88 @@ namespace Logic {
             if (sock == null) {
                 return result;
             }
-
             int httpStatus;
             string? body;
-            if (!EngineTransport.fetchHttp(sock, "GET /containers/json?all=true HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n", EngineTransport.LIST_TIMEOUT, out httpStatus, out body)) {
-                ComposeService.forgetSocket(sock);
+            if (!fetchContainerList(sock, out httpStatus, out body) || body == null) {
                 return result;
             }
-            if (httpStatus != 200 || body == null) {
-                return result;
-            }
-
             try {
-                var parser = new Json.Parser();
-                parser.load_from_data(body, -1);
-                var root = parser.get_root();
-                if (root == null) {
-                    return result;
-                }
-                var array = root.get_array();
-                if (array == null) {
-                    return result;
-                }
-
-                for (int i = 0; i < array.get_length(); i++) {
-                    var obj = array.get_object_element(i);
-                    if (obj == null) {
-                        continue;
-                    }
-                    string state = obj.get_string_member("State");
-                    bool running = (state == "running");
-
-                    string svcName;
-                    string projectLabel;
-                    string configFiles;
-                    string workingDir;
-                    parseContainerLabels(obj, out svcName, out projectLabel, out configFiles, out workingDir);
-                    string containerName = parseContainerName(obj, ref svcName);
-
-                    string image = obj.has_member("Image") ? obj.get_string_member("Image") : "";
-                    string status = obj.has_member("Status") ? obj.get_string_member("Status") : "";
-                    var ports = parseContainerPorts(obj);
-
-                    var service = new AppService(svcName, running);
-                    service.containerName = containerName;
-                    service.projectLabel = projectLabel;
-                    service.configFiles = configFiles;
-                    service.workingDir = workingDir;
-                    service.image = image;
-                    service.statusText = status;
-                    service.healthStatus = fetchHealthStatus(containerName);
-
-                    foreach (var port in ports) {
-                        service.ports.append(port);
-                    }
-                    result.append(service);
-                }
-                ok = true;
-                return result;
+                parseContainerArray(body, result);
             } catch (GLib.Error e) {
                 return result;
             }
+            ok = true;
+            return result;
+        }
+
+        /*
+         * Fetches the engine's container list over the socket. Returns
+         * false when the engine cannot be reached or answered badly;
+         * a dead socket is forgotten so the next poll redetects.
+         */
+        private static bool fetchContainerList (string sock, out int httpStatus, out string? body) {
+            if (!EngineTransport.fetchHttp(sock, "GET /containers/json?all=true HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n", EngineTransport.LIST_TIMEOUT, out httpStatus, out body)) {
+                ComposeService.forgetSocket(sock);
+                return false;
+            }
+            if (httpStatus != 200 || body == null) {
+                return false;
+            }
+            return true;
+        }
+
+        /*
+         * Parses the container list JSON into services, skipping
+         * entries the engine describes incompletely.
+         */
+        private static void parseContainerArray (string body, GLib.List<AppService> result) throws GLib.Error {
+            var parser = new Json.Parser();
+            parser.load_from_data(body, -1);
+            var root = parser.get_root();
+            if (root == null) {
+                return;
+            }
+            var array = root.get_array();
+            if (array == null) {
+                return;
+            }
+            for (int i = 0; i < array.get_length(); i++) {
+                var obj = array.get_object_element(i);
+                if (obj == null) {
+                    continue;
+                }
+                result.append(buildAppService(obj));
+            }
+        }
+
+        /*
+         * Builds one AppService from a container list entry: labels,
+         * names, image, status, ports and health.
+         */
+        private static AppService buildAppService (Json.Object obj) {
+            string state = obj.get_string_member("State");
+            bool running = (state == "running");
+            string svcName;
+            string projectLabel;
+            string configFiles;
+            string workingDir;
+            parseContainerLabels(obj, out svcName, out projectLabel, out configFiles, out workingDir);
+            string containerName = parseContainerName(obj, ref svcName);
+            string image = obj.has_member("Image") ? obj.get_string_member("Image") : "";
+            string status = obj.has_member("Status") ? obj.get_string_member("Status") : "";
+            var ports = parseContainerPorts(obj);
+            var service = new AppService(svcName, running);
+            service.containerName = containerName;
+            service.projectLabel = projectLabel;
+            service.configFiles = configFiles;
+            service.workingDir = workingDir;
+            service.image = image;
+            service.statusText = status;
+            service.healthStatus = fetchHealthStatus(containerName);
+            foreach (var port in ports) {
+                service.ports.append(port);
+            }
+            return service;
         }
 
         /*
@@ -258,32 +279,45 @@ namespace Logic {
             if (body == null) {
                 return null;
             }
-            string text = body.strip();
+            string text = extractJsonMessage(body.strip());
             if (text == "") {
                 return null;
             }
+            return singleLineSnippet(text);
+        }
+
+        /*
+         * Pulls the "message" field out of a JSON error body, or
+         * returns the text unchanged when it is not JSON.
+         */
+        private static string extractJsonMessage (string text) {
             try {
                 var parser = new Json.Parser();
                 parser.load_from_data(text, -1);
                 var root = parser.get_root();
                 var obj = root != null ? root.get_object() : null;
                 if (obj != null && obj.has_member("message")) {
-                    text = obj.get_string_member("message").strip();
+                    return obj.get_string_member("message").strip();
                 }
             } catch (GLib.Error e) {
                 // Not JSON; report the raw body.
             }
-            if (text == "") {
-                return null;
-            }
-            text = text.replace("\n", " ").replace("\r", " ").strip();
-            while (text.contains("  ")) {
-                text = text.replace("  ", " ");
-            }
-            if (text.length > ERROR_SNIPPET_MAX) {
-                text = text.substring(0, ERROR_SNIPPET_MAX) + "…";
-            }
             return text;
+        }
+
+        /*
+         * Flattens an error to one capped line: whitespace runs
+         * collapse, overlong tails are cut with an ellipsis.
+         */
+        private static string singleLineSnippet (string text) {
+            string flat = text.replace("\n", " ").replace("\r", " ").strip();
+            while (flat.contains("  ")) {
+                flat = flat.replace("  ", " ");
+            }
+            if (flat.length > ERROR_SNIPPET_MAX) {
+                flat = flat.substring(0, ERROR_SNIPPET_MAX) + "…";
+            }
+            return flat;
         }
 
         public static bool containerAction (string name, string action, out string? detail) {
@@ -321,65 +355,93 @@ namespace Logic {
          * stream. Both shapes are handled here.
          */
         public static string? containerLogs (string name, int tail = 200) {
-            string? sock = ComposeService.activeSocketPath();
+            string? sock;
+            GLib.Socket? socket;
+            if (!acquireLogSocket(out sock, out socket) || socket == null) {
+                return null;
+            }
+            try {
+                GLib.ByteArray response;
+                if (!readLogResponse(socket, sock, name, tail, out response)) {
+                    return null;
+                }
+                return decodeLogBody(response.data);
+            } finally {
+                EngineTransport.closeQuietly(socket);
+            }
+        }
+
+        /*
+         * Opens a log-stream socket: the cached path, the ensured
+         * service, then the connection. A dead socket is forgotten so
+         * the next poll redetects, and every failure here returns
+         * false with nothing left open.
+         */
+        private static bool acquireLogSocket (out string? sock, out GLib.Socket? socket) {
+            sock = ComposeService.activeSocketPath();
             if (sock == null) {
                 if (!ComposeService.ensureService()) {
-                    return null;
+                    socket = null;
+                    return false;
                 }
                 sock = ComposeService.activeSocketPath();
             }
             if (sock == null) {
-                return null;
+                socket = null;
+                return false;
             }
-
-            var socket = EngineTransport.openSocket(sock, EngineTransport.ACTION_TIMEOUT);
+            socket = EngineTransport.openSocket(sock, EngineTransport.ACTION_TIMEOUT);
             if (socket == null) {
                 ComposeService.forgetSocket(sock);
-                return null;
+                return false;
             }
+            return true;
+        }
 
+        /*
+         * Sends the log request and reads the full response. A short
+         * read forgets the socket so the next poll redetects.
+         */
+        private static bool readLogResponse (GLib.Socket socket, string? sock, string name, int tail, out GLib.ByteArray response) {
+            response = new GLib.ByteArray();
+            string tailParam = tail > 0 ? tail.to_string() : "all";
+            string request = "GET /containers/" + name + "/logs?stdout=1&stderr=1&tail=" + tailParam + " HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n";
             try {
-                string tailParam = tail > 0 ? tail.to_string() : "all";
-                string request = "GET /containers/" + name + "/logs?stdout=1&stderr=1&tail=" + tailParam + " HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n";
                 socket.send(request.data, null);
-
-                var response = new GLib.ByteArray();
-                if (!EngineTransport.readAll(socket, response)) {
-                    ComposeService.forgetSocket(sock);
-                    return null;
-                }
-
-                /*
-                 * Find body start in raw bytes (HTTP headers end at \r\n\r\n).
-                 * We must work with raw bytes because the multiplexed log stream
-                 * contains null bytes that would truncate a string.
-                 */
-                uint8[] raw = response.data;
-                int bodyStart = findBodyStart(raw);
-                if (bodyStart < 0) {
-                    return null;
-                }
-
-                string? demuxed = decodeMultiplexedLogs(raw, bodyStart);
-                if (demuxed != null) {
-                    return demuxed;
-                }
-
-                // Raw stream: return the body as-is.
-                var fallback = new GLib.StringBuilder();
-                for (int i = bodyStart; i < raw.length; i++) {
-                    fallback.append_c((char) raw[i]);
-                }
-                if (fallback.len > 0) {
-                    return fallback.str;
-                }
-                return null;
             } catch (GLib.Error e) {
                 ComposeService.forgetSocket(sock);
-                return null;
-            } finally {
-                EngineTransport.closeQuietly(socket);
+                return false;
             }
+            if (!EngineTransport.readAll(socket, response)) {
+                ComposeService.forgetSocket(sock);
+                return false;
+            }
+            return true;
+        }
+
+        /*
+         * Decodes one log body: multiplexed frames first, then the raw
+         * stream for TTY containers, or null when neither yields text.
+         * Raw bytes throughout, since multiplexed frames embed nulls
+         * that would truncate a string.
+         */
+        private static string? decodeLogBody (uint8[] raw) {
+            int bodyStart = findBodyStart(raw);
+            if (bodyStart < 0) {
+                return null;
+            }
+            string? demuxed = decodeMultiplexedLogs(raw, bodyStart);
+            if (demuxed != null) {
+                return demuxed;
+            }
+            var fallback = new GLib.StringBuilder();
+            for (int i = bodyStart; i < raw.length; i++) {
+                fallback.append_c((char) raw[i]);
+            }
+            if (fallback.len > 0) {
+                return fallback.str;
+            }
+            return null;
         }
 
         /*
@@ -403,26 +465,41 @@ namespace Logic {
          * or holds no payload, so the caller falls back to raw.
          */
         public static string? decodeMultiplexedLogs (uint8[] raw, int bodyStart) {
-            /*
-             * A frame header is a stream type (0-2) followed by three
-             * zero bytes. Containers with a TTY send raw text instead.
-             */
-            bool multiplexed = bodyStart + 8 <= raw.length
+            if (!hasMultiplexedHeader(raw, bodyStart)) {
+                return null;
+            }
+            var result = new GLib.StringBuilder();
+            appendMultiplexedFrames(raw, bodyStart, result);
+            if (result.len > 0) {
+                return result.str;
+            }
+            return null;
+        }
+
+        /*
+         * Sniffs the Docker multiplexed header: a stream type (0-2)
+         * followed by three zero bytes. Containers with a TTY send
+         * raw text instead, which this rejects.
+         */
+        private static bool hasMultiplexedHeader (uint8[] raw, int bodyStart) {
+            return bodyStart + 8 <= raw.length
                 && raw[bodyStart] <= 2
                 && raw[bodyStart + 1] == 0
                 && raw[bodyStart + 2] == 0
                 && raw[bodyStart + 3] == 0;
-            if (!multiplexed) {
-                return null;
-            }
+        }
 
-            var result = new GLib.StringBuilder();
+        /*
+         * Walks the length-prefixed frames from the body start,
+         * clamping a truncated final frame instead of dropping it.
+         */
+        private static void appendMultiplexedFrames (uint8[] raw, int bodyStart, GLib.StringBuilder result) {
             int pos = bodyStart;
             while (pos + 8 <= raw.length) {
                 uint32 size = ((uint32) raw[pos + 4] << 24)
-                            | ((uint32) raw[pos + 5] << 16)
-                            | ((uint32) raw[pos + 6] << 8)
-                            | ((uint32) raw[pos + 7]);
+                    | ((uint32) raw[pos + 5] << 16)
+                    | ((uint32) raw[pos + 6] << 8)
+                    | ((uint32) raw[pos + 7]);
                 pos += 8;
                 if (pos + (int) size > raw.length) {
                     size = (uint32) (raw.length - pos);
@@ -435,10 +512,6 @@ namespace Logic {
                     break;
                 }
             }
-            if (result.len > 0) {
-                return result.str;
-            }
-            return null;
         }
 
         public static bool startContainer (string name, out string? detail) {

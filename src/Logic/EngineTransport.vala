@@ -22,7 +22,6 @@ namespace Logic {
             if (!GLib.File.new_for_path(sock).query_exists()) {
                 return null;
             }
-
             try {
                 var socket = new GLib.Socket(GLib.SocketFamily.UNIX, GLib.SocketType.STREAM, GLib.SocketProtocol.DEFAULT);
                 socket.set_blocking(false);
@@ -34,18 +33,7 @@ namespace Logic {
                      * progress; wait for the result below.
                      */
                 }
-                if (!socket.condition_timed_wait(GLib.IOCondition.OUT, 2 * 1000 * 1000, null)) {
-                    closeQuietly(socket);
-                    return null;
-                }
-                bool connected = false;
-                try {
-                    connected = socket.check_connect_result();
-                } catch (GLib.Error e) {
-                    connected = false;
-                }
-                if (!connected) {
-                    closeQuietly(socket);
+                if (!waitForConnect(socket)) {
                     return null;
                 }
                 socket.set_blocking(true);
@@ -55,6 +43,28 @@ namespace Logic {
                 // The socket could not be created; treat it as down.
                 return null;
             }
+        }
+
+        /*
+         * Waits for the non-blocking connect to finish and checks the
+         * result, closing the socket when it never connects.
+         */
+        private static bool waitForConnect (GLib.Socket socket) throws GLib.Error {
+            if (!socket.condition_timed_wait(GLib.IOCondition.OUT, 2 * 1000 * 1000, null)) {
+                closeQuietly(socket);
+                return false;
+            }
+            bool connected = false;
+            try {
+                connected = socket.check_connect_result();
+            } catch (GLib.Error e) {
+                connected = false;
+            }
+            if (!connected) {
+                closeQuietly(socket);
+                return false;
+            }
+            return true;
         }
 
         /*

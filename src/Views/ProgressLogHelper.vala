@@ -34,43 +34,70 @@ namespace Views {
          */
         public void update (Gtk.ScrolledWindow scroll, Gtk.TextView view, string newText) {
             var buffer = view.get_buffer();
-            Gtk.TextIter startIter, endIter;
-            buffer.get_start_iter(out startIter);
-            buffer.get_end_iter(out endIter);
-            string current = buffer.get_text(startIter, endIter, false);
+            string current = this.currentLogText(buffer);
             if (current == newText) {
                 return;
             }
-
             bool fresh = current == "" || current == ProgressLogHelper.PLACEHOLDER ||
                 (newText.length < current.length && !newText.has_prefix(current));
             if (fresh) {
                 this.stick = true;
             }
-            bool canAppend = current != "" && newText.has_prefix(current);
             this.adjusting = true;
-            if (canAppend) {
-                Gtk.TextIter end;
-                buffer.get_end_iter(out end);
-                buffer.insert(ref end, newText.substring(current.length), -1);
+            if (current != "" && newText.has_prefix(current)) {
+                this.appendLogTail(buffer, current, newText);
             } else {
                 buffer.set_text(newText, -1);
             }
             if (this.stick) {
-                Gtk.TextIter e;
-                buffer.get_end_iter(out e);
-                view.scroll_to_iter(e, 0.0, true, 0.0, 1.0);
+                this.scrollLogToEnd(buffer, view);
             }
             this.adjusting = false;
+            this.restoreScrollPosition(scroll, buffer, view);
+        }
+
+        /*
+         * Reads the log view's current text.
+         */
+        private string currentLogText (Gtk.TextBuffer buffer) {
+            Gtk.TextIter startIter;
+            Gtk.TextIter endIter;
+            buffer.get_start_iter(out startIter);
+            buffer.get_end_iter(out endIter);
+            return buffer.get_text(startIter, endIter, false);
+        }
+
+        /*
+         * Appends only the new tail when the text grew in place.
+         */
+        private void appendLogTail (Gtk.TextBuffer buffer, string current, string newText) {
+            Gtk.TextIter end;
+            buffer.get_end_iter(out end);
+            buffer.insert(ref end, newText.substring(current.length), -1);
+        }
+
+        /*
+         * Scrolls the log view to its end.
+         */
+        private void scrollLogToEnd (Gtk.TextBuffer buffer, Gtk.TextView view) {
+            Gtk.TextIter e;
+            buffer.get_end_iter(out e);
+            view.scroll_to_iter(e, 0.0, true, 0.0, 1.0);
+        }
+
+        /*
+         * Restores the scroll position after the text change: pinned
+         * to the bottom when the view sticks, or back where the user
+         * parked it. Runs idle so the new extents exist already.
+         */
+        private void restoreScrollPosition (Gtk.ScrolledWindow scroll, Gtk.TextBuffer buffer, Gtk.TextView view) {
             bool stick = this.stick;
             double restore = scroll.get_vadjustment().get_value();
             GLib.Idle.add(() => {
                 this.adjusting = true;
                 var a = scroll.get_vadjustment();
                 if (stick) {
-                    Gtk.TextIter e2;
-                    buffer.get_end_iter(out e2);
-                    view.scroll_to_iter(e2, 0.0, true, 0.0, 1.0);
+                    this.scrollLogToEnd(buffer, view);
                     a.set_value(double.max(a.get_upper() - a.get_page_size(), 0));
                 } else {
                     double maxPos = double.max(a.get_upper() - a.get_page_size(), 0);

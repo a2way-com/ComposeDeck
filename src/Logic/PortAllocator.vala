@@ -173,25 +173,52 @@ namespace Logic {
                 if (parsePort(existing.value) <= 0) {
                     continue;
                 }
-                string desired = existing.value.strip();
-                string final = desired;
-                if (!ownLive.contains(desired) &&
-                    (taken.contains(desired) || tcpPortOpen((uint) int.parse(desired)))) {
-                    final = findFreePort(int.parse(desired), taken);
-                    if (final == "") {
-                        error = "No free port found for %s.".printf(key);
-                        return changed;
-                    }
+                string? assignError;
+                string? final = resolvePortAssignment(key, existing.value.strip(), taken, ownLive, out assignError);
+                if (final == null) {
+                    error = assignError;
+                    return changed;
                 }
                 taken.insert(final, true);
-                if (existing.value.strip() != final) {
-                    existing.value = final;
-                    existing.dirty = true;
+                if (applyPortAssignment(existing, key, final, assigned)) {
                     changed = true;
-                    assigned.append("%s=%s".printf(key, final));
                 }
             }
             return changed;
+        }
+
+        /*
+         * Resolves the binding for one PORT_ var: the desired value
+         * stands unless something else claims it or listens on it,
+         * in which case the scan moves up. Null with an error when
+         * no free port exists.
+         */
+        private static string? resolvePortAssignment (string key, string desired, GLib.HashTable<string, bool> taken, GLib.HashTable<string, bool> ownLive, out string? error) {
+            error = null;
+            string final = desired;
+            if (!ownLive.contains(desired) &&
+                (taken.contains(desired) || tcpPortOpen((uint) int.parse(desired)))) {
+                final = findFreePort(int.parse(desired), taken);
+                if (final == "") {
+                    error = "No free port found for %s.".printf(key);
+                    return null;
+                }
+            }
+            return final;
+        }
+
+        /*
+         * Writes one resolved binding back to the entry and records
+         * it. Returns whether anything changed.
+         */
+        private static bool applyPortAssignment (EnvLine line, string key, string final, GLib.List<string> assigned) {
+            if (line.value.strip() == final) {
+                return false;
+            }
+            line.value = final;
+            line.dirty = true;
+            assigned.append("%s=%s".printf(key, final));
+            return true;
         }
     }
 }

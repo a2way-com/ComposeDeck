@@ -67,8 +67,28 @@ namespace Views {
         }
 
         private bool onKeyPressed (uint keyval, uint keycode, Gdk.ModifierType mods) {
-            if (this.cards.length() == 0) {
+            int idx = this.focusedCardIndex();
+            if (idx < 0) {
                 return false;
+            }
+            int columns = this.estimateColumns();
+            int next;
+            if (!this.arrowTarget(keyval, idx, columns, out next)) {
+                return false;
+            }
+            if (next < 0 || next >= (int) this.cards.length()) {
+                return false;
+            }
+            this.cards.nth_data(next).grab_focus();
+            return true;
+        }
+
+        /*
+         * Finds the focused card, or -1 when no card has focus.
+         */
+        private int focusedCardIndex () {
+            if (this.cards.length() == 0) {
+                return -1;
             }
             int idx = -1;
             int i = 0;
@@ -79,12 +99,15 @@ namespace Views {
                 }
                 i++;
             }
-            if (idx < 0) {
-                return false;
-            }
+            return idx;
+        }
 
-            int columns = this.estimateColumns();
-            int next = idx;
+        /*
+         * Maps an arrow key to its target card, or false for any
+         * other key.
+         */
+        private bool arrowTarget (uint keyval, int idx, int columns, out int next) {
+            next = idx;
             switch (keyval) {
                 case Gdk.Key.Left:
                     next = idx - 1;
@@ -101,10 +124,6 @@ namespace Views {
                 default:
                     return false;
             }
-            if (next < 0 || next >= (int) this.cards.length()) {
-                return false;
-            }
-            this.cards.nth_data(next).grab_focus();
             return true;
         }
 
@@ -285,37 +304,51 @@ namespace Views {
                     matching.append(app);
                 }
             }
-
             matching.sort((a, b) => {
-                int ra = Logic.AppStatus.rankForCounts(a.serviceCount, a.runningCount);
-                int rb = Logic.AppStatus.rankForCounts(b.serviceCount, b.runningCount);
-                if (ra != rb) {
-                    return ra - rb;
-                }
-                if (a.name < b.name) {
-                    return -1;
-                }
-                if (a.name > b.name) {
-                    return 1;
-                }
-                return 0;
+                return compareApps(a, b);
             });
-
             // Pinned apps first when enabled, preserving the order above.
+            return this.orderPinnedFirst(matching);
+        }
+
+        /*
+         * Ranks apps for the overview: health rank first, then name.
+         * Static so it can serve as a sort comparator.
+         */
+        private static int compareApps (ComposeApp a, ComposeApp b) {
+            int ra = Logic.AppStatus.rankForCounts(a.serviceCount, a.runningCount);
+            int rb = Logic.AppStatus.rankForCounts(b.serviceCount, b.runningCount);
+            if (ra != rb) {
+                return ra - rb;
+            }
+            if (a.name < b.name) {
+                return -1;
+            }
+            if (a.name > b.name) {
+                return 1;
+            }
+            return 0;
+        }
+
+        /*
+         * Moves pinned apps first when enabled, preserving the ranked
+         * order inside each group.
+         */
+        private GLib.List<ComposeApp> orderPinnedFirst (GLib.List<ComposeApp> matching) {
             var ordered = new GLib.List<ComposeApp>();
-            if (this.state.pinnedFirst) {
+            if (!this.state.pinnedFirst) {
                 foreach (var app in matching) {
-                    if (this.state.isPinned(app.name)) {
-                        ordered.append(app);
-                    }
+                    ordered.append(app);
                 }
-                foreach (var app in matching) {
-                    if (!this.state.isPinned(app.name)) {
-                        ordered.append(app);
-                    }
+                return ordered;
+            }
+            foreach (var app in matching) {
+                if (this.state.isPinned(app.name)) {
+                    ordered.append(app);
                 }
-            } else {
-                foreach (var app in matching) {
+            }
+            foreach (var app in matching) {
+                if (!this.state.isPinned(app.name)) {
                     ordered.append(app);
                 }
             }
@@ -324,6 +357,17 @@ namespace Views {
 
         private void appendCard (ComposeApp app) {
             var card = new Views.OverviewCard(app);
+            this.wireCardSelection(card, app);
+            this.setCardAccessibilitySummary(card, app);
+            this.wireCardActivation(card, app);
+            this.flowBox.append(card);
+            this.cards.append(card);
+        }
+
+        /*
+         * Clicking a card selects its app.
+         */
+        private void wireCardSelection (Views.OverviewCard card, ComposeApp app) {
             // Add click gesture to select app
             var click = new Gtk.GestureClick();
             click.released.connect((n, x, y) => {
@@ -332,7 +376,12 @@ namespace Views {
             });
             card.add_controller(click);
             card.set_cursor_from_name("pointer");
+        }
 
+        /*
+         * Exposes the card summary to assistive tech.
+         */
+        private void setCardAccessibilitySummary (Views.OverviewCard card, ComposeApp app) {
             string status = Logic.AppStatus.rankLabelForCounts(app.serviceCount, app.runningCount);
             string summary = "%s, %s, %d service%s".printf(
                 app.name,
@@ -344,8 +393,12 @@ namespace Views {
             values[0] = GLib.Value(typeof (string));
             values[0].set_string(summary);
             card.update_property_value(props, values);
+        }
 
-            // Keyboard: focusable cards, Enter/Space opens details.
+        /*
+         * Keyboard: focusable cards, Enter/Space opens details.
+         */
+        private void wireCardActivation (Views.OverviewCard card, ComposeApp app) {
             card.set_focusable(true);
             card.set_focus_on_click(true);
             var key = new Gtk.EventControllerKey();
@@ -358,9 +411,6 @@ namespace Views {
                 return false;
             });
             card.add_controller(key);
-
-            this.flowBox.append(card);
-            this.cards.append(card);
         }
 
         private bool matchesFilter (ComposeApp app) {

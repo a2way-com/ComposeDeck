@@ -30,6 +30,15 @@ namespace Views {
          * never double-connect signals.
          */
         private void setupActions () {
+            this.setupStopMenu();
+            this.wireCardButtons();
+        }
+
+        /*
+         * Builds the stop split-button menu: down removes
+         * containers, wipe asks first since volumes are at stake.
+         */
+        private void setupStopMenu () {
             var stopActions = new GLib.SimpleActionGroup();
             var down = new GLib.SimpleAction("down", null);
             down.activate.connect(() => {
@@ -49,7 +58,12 @@ namespace Views {
             });
             stopActions.add_action(wipe);
             this.insert_action_group("stop", stopActions);
+        }
 
+        /*
+         * Wires the card's action buttons and the pin toggle.
+         */
+        private void wireCardButtons () {
             this.startButton.clicked.connect(() => {
                 Logic.ComposeDeck.startApp(this.app);
             });

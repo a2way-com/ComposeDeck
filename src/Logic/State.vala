@@ -112,58 +112,108 @@ namespace Logic {
                 return;
             }
             try {
-                string text = ComposeDeck.stripJsoncComments(contents);
-                var parser = new Json.Parser();
-                parser.load_from_data(text, -1);
-                var root = parser.get_root();
-                var obj = root != null ? root.get_object() : null;
+                var obj = this.parseSettingsObject(contents);
                 if (obj == null) {
                     return;
                 }
-                if (obj.has_member("appsDir")) {
-                    this.appsDir = obj.get_string_member("appsDir");
-                }
-                if (obj.has_member("refreshInterval")) {
-                    this.refreshInterval = (int) obj.get_int_member("refreshInterval");
-                    if (this.refreshInterval < 1) {
-                        this.refreshInterval = DEFAULT_REFRESH_INTERVAL;
-                    }
-                }
-                if (obj.has_member("pinnedFirst")) {
-                    this.pinnedFirst = obj.get_boolean_member("pinnedFirst");
-                }
-                if (obj.has_member("windowWidth")) {
-                    this.windowWidth = (int) obj.get_int_member("windowWidth");
-                }
-                if (obj.has_member("windowHeight")) {
-                    this.windowHeight = (int) obj.get_int_member("windowHeight");
-                }
-                if (obj.has_member("webAppBrowser")) {
-                    this.webAppBrowser = obj.get_string_member("webAppBrowser");
-                }
-                if (obj.has_member("containerEngine")) {
-                    string engine = obj.get_string_member("containerEngine");
-                    if (engine == "podman" || engine == "docker") {
-                        this.containerEngine = engine;
-                    }
-                }
-                if (obj.has_member("shortNameFallback")) {
-                    string fallback = obj.get_string_member("shortNameFallback").strip().down();
-                    if (fallback == "" || ComposeService.isRegistryHost(fallback)) {
-                        this.shortNameFallback = fallback;
-                    }
-                }
-                if (obj.has_member("shortNameFallbackCustom")) {
-                    this.shortNameFallbackCustom = obj.get_string_member("shortNameFallbackCustom");
-                }
-                if (obj.has_member("pinned")) {
-                    var pinnedArray = obj.get_array_member("pinned");
-                    for (int i = 0; i < pinnedArray.get_length(); i++) {
-                        this.pinnedApps.append(pinnedArray.get_string_element(i));
-                    }
-                }
+                this.readPathSettings(obj);
+                this.readRefreshSettings(obj);
+                this.readWindowSettings(obj);
+                this.readEngineSettings(obj);
+                this.readPinnedApps(obj);
             } catch (GLib.Error e) {
                 GLib.warning("Ignoring malformed settings: %s".printf(e.message));
+            }
+        }
+
+        /*
+         * Parses the settings JSONC into its root object, or null
+         * when the document has no object at the top.
+         */
+        private Json.Object? parseSettingsObject (string contents) throws GLib.Error {
+            string text = ComposeDeck.stripJsoncComments(contents);
+            var parser = new Json.Parser();
+            parser.load_from_data(text, -1);
+            var root = parser.get_root();
+            if (root == null) {
+                return null;
+            }
+            return root.get_object();
+        }
+
+        /*
+         * Reads the path-like settings: apps folder, preferred
+         * browser and custom registry fallback.
+         */
+        private void readPathSettings (Json.Object obj) {
+            if (obj.has_member("appsDir")) {
+                this.appsDir = obj.get_string_member("appsDir");
+            }
+            if (obj.has_member("webAppBrowser")) {
+                this.webAppBrowser = obj.get_string_member("webAppBrowser");
+            }
+            if (obj.has_member("shortNameFallbackCustom")) {
+                this.shortNameFallbackCustom = obj.get_string_member("shortNameFallbackCustom");
+            }
+        }
+
+        /*
+         * Reads the refresh settings, clamping the poll interval
+         * back to the default when it is not positive.
+         */
+        private void readRefreshSettings (Json.Object obj) {
+            if (obj.has_member("refreshInterval")) {
+                this.refreshInterval = (int) obj.get_int_member("refreshInterval");
+                if (this.refreshInterval < 1) {
+                    this.refreshInterval = DEFAULT_REFRESH_INTERVAL;
+                }
+            }
+            if (obj.has_member("pinnedFirst")) {
+                this.pinnedFirst = obj.get_boolean_member("pinnedFirst");
+            }
+        }
+
+        /*
+         * Reads the persisted window size.
+         */
+        private void readWindowSettings (Json.Object obj) {
+            if (obj.has_member("windowWidth")) {
+                this.windowWidth = (int) obj.get_int_member("windowWidth");
+            }
+            if (obj.has_member("windowHeight")) {
+                this.windowHeight = (int) obj.get_int_member("windowHeight");
+            }
+        }
+
+        /*
+         * Reads the engine settings, keeping only known engines and
+         * registry hosts so a hand-edited file cannot break startup.
+         */
+        private void readEngineSettings (Json.Object obj) {
+            if (obj.has_member("containerEngine")) {
+                string engine = obj.get_string_member("containerEngine");
+                if (engine == "podman" || engine == "docker") {
+                    this.containerEngine = engine;
+                }
+            }
+            if (obj.has_member("shortNameFallback")) {
+                string fallback = obj.get_string_member("shortNameFallback").strip().down();
+                if (fallback == "" || ComposeService.isRegistryHost(fallback)) {
+                    this.shortNameFallback = fallback;
+                }
+            }
+        }
+
+        /*
+         * Reads the pinned app names in saved order.
+         */
+        private void readPinnedApps (Json.Object obj) {
+            if (!obj.has_member("pinned")) {
+                return;
+            }
+            var pinnedArray = obj.get_array_member("pinned");
+            for (int i = 0; i < pinnedArray.get_length(); i++) {
+                this.pinnedApps.append(pinnedArray.get_string_element(i));
             }
         }
 
@@ -173,6 +223,18 @@ namespace Logic {
             builder.begin_object();
             builder.set_member_name("appsDir");
             builder.add_string_value(this.appsDir);
+            this.writeDisplaySettings(builder);
+            this.writeEngineSettings(builder);
+            this.writePinnedApps(builder);
+            builder.end_object();
+            this.writeSettingsJson(builder);
+        }
+
+        /*
+         * Writes the display settings: poll interval, pinning,
+         * window size.
+         */
+        private void writeDisplaySettings (Json.Builder builder) {
             builder.set_member_name("refreshInterval");
             builder.add_int_value(this.refreshInterval);
             builder.set_member_name("pinnedFirst");
@@ -181,6 +243,13 @@ namespace Logic {
             builder.add_int_value(this.windowWidth);
             builder.set_member_name("windowHeight");
             builder.add_int_value(this.windowHeight);
+        }
+
+        /*
+         * Writes the engine settings: browser, engine, registry
+         * fallback and its custom value.
+         */
+        private void writeEngineSettings (Json.Builder builder) {
             builder.set_member_name("webAppBrowser");
             builder.add_string_value(this.webAppBrowser);
             builder.set_member_name("containerEngine");
@@ -189,13 +258,25 @@ namespace Logic {
             builder.add_string_value(this.shortNameFallback);
             builder.set_member_name("shortNameFallbackCustom");
             builder.add_string_value(this.shortNameFallbackCustom);
+        }
+
+        /*
+         * Writes the pinned app names in order.
+         */
+        private void writePinnedApps (Json.Builder builder) {
             builder.set_member_name("pinned");
             builder.begin_array();
             foreach (var pinned in this.pinnedApps) {
                 builder.add_string_value(pinned);
             }
             builder.end_array();
-            builder.end_object();
+        }
+
+        /*
+         * Serializes the document and writes the settings file,
+         * warning once when it cannot be written.
+         */
+        private void writeSettingsJson (Json.Builder builder) {
             var generator = new Json.Generator();
             generator.set_root(builder.get_root());
             size_t len;

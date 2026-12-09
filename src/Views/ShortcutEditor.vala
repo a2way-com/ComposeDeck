@@ -28,25 +28,45 @@ namespace Views {
             this.appName = appName;
             this.port = port;
             this.dialogParent = parentWindow;
+            string name;
+            string url;
+            string icon;
+            bool ownBrowser;
+            bool exists;
+            string resetName;
+            string resetUrl;
+            string resetIcon;
+            bool resetOwnBrowser;
+            this.resolveInitialValues(suggestedName, suggestedUrl, suggestedIcon, suggestedOwnBrowser, out name, out url, out icon, out ownBrowser, out exists, out resetName, out resetUrl, out resetIcon, out resetOwnBrowser);
+            this.set_heading(exists ? "Shortcut options" : "Add shortcut");
+            this.wireEntryWidgets(name, url, icon);
+            this.wireOwnBrowserCheck(ownBrowser);
+            this.wireDialogButtons(exists, resetName, resetUrl, resetIcon, resetOwnBrowser);
+        }
 
+        /*
+         * Resolves the dialog's initial values: factory defaults, the
+         * saved values for an existing shortcut, or the suggested
+         * values for a new one. The reset snapshot follows the same
+         * rule, except an existing shortcut still resets to factory
+         * defaults rather than to its saved values.
+         */
+        private void resolveInitialValues (string suggestedName, string suggestedUrl, string suggestedIcon, bool suggestedOwnBrowser, out string name, out string url, out string icon, out bool ownBrowser, out bool exists, out string resetName, out string resetUrl, out string resetIcon, out bool resetOwnBrowser) {
             string defaultName = "%s — localhost:%u".printf(this.appName, this.port);
             string defaultUrl = "http://localhost:%u".printf(this.port);
             string defaultIcon = "com.a2way.ComposeDeck";
-
-            string name = defaultName;
-            string url = defaultUrl;
-            string icon = defaultIcon;
-            bool ownBrowser = false;
-            bool exists = ShortcutEditor.exists(this.appName, this.port);
-
+            name = defaultName;
+            url = defaultUrl;
+            icon = defaultIcon;
+            ownBrowser = false;
+            exists = ShortcutEditor.exists(this.appName, this.port);
             if (exists) {
                 this.loadExistingValues(ref name, ref url, ref icon, ref ownBrowser);
             }
-
-            string resetName = defaultName;
-            string resetUrl = defaultUrl;
-            string resetIcon = defaultIcon;
-            bool resetOwnBrowser = false;
+            resetName = defaultName;
+            resetUrl = defaultUrl;
+            resetIcon = defaultIcon;
+            resetOwnBrowser = false;
             if (!exists && (suggestedName != "" || suggestedUrl != "" || suggestedIcon != "" || suggestedOwnBrowser)) {
                 this.applySuggestedValues(suggestedName, suggestedUrl, suggestedIcon, suggestedOwnBrowser, ref name, ref url, ref icon, ref ownBrowser);
                 resetName = name;
@@ -54,30 +74,44 @@ namespace Views {
                 resetIcon = icon;
                 resetOwnBrowser = ownBrowser;
             }
+        }
 
-            this.set_heading(exists ? "Shortcut options" : "Add shortcut");
-
+        /*
+         * Fills the entries and wires the icon preview and picker.
+         */
+        private void wireEntryWidgets (string name, string url, string icon) {
             this.nameEntry.set_text(name);
             this.urlEntry.set_text(url);
             this.iconEntry.set_text(icon);
             this.updateIconPreview(icon);
             this.iconEntry.changed.connect(() => this.updateIconPreview(this.iconEntry.get_text()));
             this.chooseIcon.clicked.connect(this.openIconPicker);
+        }
 
+        /*
+         * Reflects whether an app-mode browser is available, keeping
+         * the toggle usable when one is already selected.
+         */
+        private void wireOwnBrowserCheck (bool ownBrowser) {
             this.ownBrowserCheck.set_active(ownBrowser);
             bool canOwnBrowser = Logic.WebAppBrowser.resolve(Logic.Application.getState().webAppBrowser) != null;
             this.ownBrowserCheck.set_sensitive(canOwnBrowser || ownBrowser);
             if (!canOwnBrowser) {
                 this.ownBrowserCheck.set_tooltip_text("Install Chromium, Chrome, Brave, Edge, Vivaldi, or GNOME Web");
             }
+        }
 
+        /*
+         * Wires the reset-to-defaults button and the dialog responses,
+         * adding Remove only for an existing shortcut.
+         */
+        private void wireDialogButtons (bool exists, string resetName, string resetUrl, string resetIcon, bool resetOwnBrowser) {
             this.defaultsButton.clicked.connect(() => {
                 this.nameEntry.set_text(resetName);
                 this.urlEntry.set_text(resetUrl);
                 this.iconEntry.set_text(resetIcon);
                 this.ownBrowserCheck.set_active(resetOwnBrowser);
             });
-
             this.add_response("cancel", "Cancel");
             this.add_response("save", "Save");
             if (exists) {

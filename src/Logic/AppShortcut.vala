@@ -30,12 +30,26 @@ namespace Logic {
             if (rawText == null) {
                 return null;
             }
+            string name;
+            string url;
+            string icon;
+            bool ownBrowser;
+            scanShortcutFields(rawText, out name, out url, out icon, out ownBrowser);
+            if (name == "") {
+                name = fallbackShortcutName(path);
+            }
+            return new AppShortcut(path, name, url, icon, ownBrowser, port);
+        }
 
-            string name = "";
-            string url = "";
-            string icon = "";
-            bool ownBrowser = false;
-
+        /*
+         * Reads the display name, launch URL, icon and app-mode flag
+         * out of one managed .desktop file.
+         */
+        private static void scanShortcutFields (string rawText, out string name, out string url, out string icon, out bool ownBrowser) {
+            name = "";
+            url = "";
+            icon = "";
+            ownBrowser = false;
             foreach (var line in rawText.split("\n")) {
                 if (line.has_prefix("Name=")) {
                     name = line.substring(5).strip();
@@ -50,15 +64,17 @@ namespace Logic {
                     }
                 }
             }
+        }
 
-            if (name == "") {
-                name = GLib.Path.get_basename(path);
-                if (name.has_suffix(".desktop")) {
-                    name = name.substring(0, name.length - 8);
-                }
+        /*
+         * Falls back to the file name without its extension.
+         */
+        private static string fallbackShortcutName (string path) {
+            string name = GLib.Path.get_basename(path);
+            if (name.has_suffix(".desktop")) {
+                name = name.substring(0, name.length - 8);
             }
-
-            return new AppShortcut(path, name, url, icon, ownBrowser, port);
+            return name;
         }
     }
 }

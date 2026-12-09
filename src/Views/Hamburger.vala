@@ -12,7 +12,16 @@ namespace Views {
         public Hamburger (Adw.ApplicationWindow window, Gtk.MenuButton menuButton) {
             this.window = window;
             this.menuButton = menuButton;
+            this.wireMenuFocus();
+            this.menuButton.set_menu_model(this.buildAppMenu());
+            this.wireAppActions();
+        }
 
+        /*
+         * Drops window focus while the menu is open so keys reach
+         * the menu instead of the window behind it.
+         */
+        private void wireMenuFocus () {
             this.menuButton.notify["active"].connect(() => {
                 if (this.menuButton.active) {
                     GLib.Idle.add(() => {
@@ -21,13 +30,23 @@ namespace Views {
                     });
                 }
             });
+        }
 
+        /*
+         * Builds the About / Settings / Quit menu model.
+         */
+        private GLib.Menu buildAppMenu () {
             var menu = new GLib.Menu();
             menu.append("About", "win.about");
             menu.append("Settings", "win.settings");
             menu.append("Quit", "win.quit");
-            this.menuButton.set_menu_model(menu);
+            return menu;
+        }
 
+        /*
+         * Wires the About, Settings and Quit window actions.
+         */
+        private void wireAppActions () {
             var aboutAction = new GLib.SimpleAction("about", null);
             aboutAction.activate.connect((action, param) => this.onAboutClicked());
             this.window.add_action(aboutAction);

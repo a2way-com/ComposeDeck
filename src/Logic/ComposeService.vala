@@ -64,23 +64,44 @@ namespace Logic {
             if (text == "" || text.length > 253) {
                 return false;
             }
-            string host = text;
+            string host;
+            if (!stripRegistryPort(text, out host)) {
+                return false;
+            }
+            return hasValidRegistryChars(host);
+        }
+
+        /*
+         * Strips an optional numeric ":port" suffix, leaving the bare
+         * host. Returns false when the port part is malformed.
+         */
+        private static bool stripRegistryPort (string text, out string host) {
+            host = text;
             int colon = text.last_index_of(":");
-            if (colon >= 0) {
-                string port = text.substring(colon + 1);
-                if (port == "" || port.length > 5) {
-                    return false;
-                }
-                for (int i = 0; i < port.length; i++) {
-                    if (port[i] < '0' || port[i] > '9') {
-                        return false;
-                    }
-                }
-                host = text.substring(0, colon);
-                if (host == "") {
+            if (colon < 0) {
+                return true;
+            }
+            string port = text.substring(colon + 1);
+            if (port == "" || port.length > 5) {
+                return false;
+            }
+            for (int i = 0; i < port.length; i++) {
+                if (port[i] < '0' || port[i] > '9') {
                     return false;
                 }
             }
+            host = text.substring(0, colon);
+            if (host == "") {
+                return false;
+            }
+            return true;
+        }
+
+        /*
+         * Checks the dot/dash hostname characters, which must also
+         * open and close the host.
+         */
+        private static bool hasValidRegistryChars (string host) {
             if (host[0] == '.' || host[0] == '-' ||
                 host[host.length - 1] == '.' || host[host.length - 1] == '-') {
                 return false;
@@ -340,31 +361,46 @@ namespace Logic {
         }
 
         private static bool detectEngine (string engine) {
-            string? override = overrideSocket();
-            if (override != null) {
-                if (!ping(override)) {
-                    return false;
-                }
-                ContainerEngine detected = engineForSocket(override);
-                engineMutex.lock();
-                activeEngine = detected;
-                activeSocket = override;
-                engineMutex.unlock();
-                GLib.debug("container engine: %s at %s (override)", engineLabel(detected), override);
+            if (tryOverrideSocket()) {
                 return true;
             }
+            return probeNamedOrAuto(engine);
+        }
 
+        /*
+         * Tries the configured socket override first: if it answers,
+         * it becomes the active engine regardless of the setting.
+         */
+        private static bool tryOverrideSocket () {
+            string? override = overrideSocket();
+            if (override == null) {
+                return false;
+            }
+            if (!ping(override)) {
+                return false;
+            }
+            ContainerEngine detected = engineForSocket(override);
+            engineMutex.lock();
+            activeEngine = detected;
+            activeSocket = override;
+            engineMutex.unlock();
+            GLib.debug("container engine: %s at %s (override)", engineLabel(detected), override);
+            return true;
+        }
+
+        /*
+         * Probes the configured engine, or both with Podman first
+         * when set to auto. Auto-detect prefers Podman so existing
+         * Podman setups keep working when Docker is installed
+         * alongside it.
+         */
+        private static bool probeNamedOrAuto (string engine) {
             if (engine == "podman") {
                 return probeEngine(ContainerEngine.PODMAN);
             }
             if (engine == "docker") {
                 return probeEngine(ContainerEngine.DOCKER);
             }
-
-            /*
-             * Auto-detect prefers Podman so existing Podman setups keep
-             * working when Docker is installed alongside it.
-             */
             if (probeEngine(ContainerEngine.PODMAN)) {
                 return true;
             }
@@ -390,27 +426,37 @@ namespace Logic {
                 return true;
             }
 
-            /*
-             * A socket that answered before may have been removed or
-             * replaced since, so never keep using the cached one.
-             */
+            resetEngineState();
+            restartEngineSocket(engine);
+            detectionMutex.unlock();
+            return false;
+        }
+
+        /*
+         * Forgets the cached engine and socket. A socket that answered
+         * before may have been removed or replaced since, so never
+         * keep using the cached one.
+         */
+        private static void resetEngineState () {
             engineMutex.lock();
             activeEngine = ContainerEngine.NONE;
             activeSocket = null;
             engineMutex.unlock();
+        }
 
+        /*
+         * Kicks the engine's socket unit at most once every 30 seconds
+         * when the engine is unreachable. Does not wait here: the next
+         * refresh, or the Retry button, picks the engine up without
+         * blocking the UI.
+         */
+        private static void restartEngineSocket (string engine) {
             int64 now = GLib.get_monotonic_time();
             if (now - lastActivation > 30 * 1000 * 1000) {
                 lastActivation = now;
                 GLib.debug("container engine not reachable, restarting its socket");
                 startService(engine);
-                /*
-                 * Do not wait here. The next refresh, or the Retry button,
-                 * will pick the engine up without blocking the UI.
-                 */
             }
-            detectionMutex.unlock();
-            return false;
         }
 
     }

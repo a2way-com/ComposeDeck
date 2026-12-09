@@ -42,18 +42,15 @@ namespace Views {
         private GLib.List<Adw.PreferencesGroup> serviceGroups = new GLib.List<Adw.PreferencesGroup>();
         private GLib.List<Adw.PreferencesRow> shortcutRows = new GLib.List<Adw.PreferencesRow>();
         private Views.ProgressLogHelper progressLog = new Views.ProgressLogHelper();
+        private Views.ReadinessWait readinessWait;
         private const int APP_LOG_MAX_CHARS = 20000;
-        private const uint READINESS_WAIT_INTERVAL_MS = 5000;
         private GLib.List<Logic.LogTail> logTails = new GLib.List<Logic.LogTail>();
         private string followedApp = "";
         private string appLog = "";
-        private uint readinessWaitSource = 0;
-        private uint readinessWaitGeneration = 0;
-        private int64 readinessWaitStart = 0;
-        private string readinessWaitApp = "";
 
         public AppDetailsPage () {
             this.state = Logic.Application.getState();
+            this.readinessWait = new Views.ReadinessWait(this.state);
             this.state.changed.connect(this.render);
             this.state.action_log_changed.connect(this.renderProgressLog);
             this.progressLog.bindScroll(this.progressScroll);
@@ -79,7 +76,7 @@ namespace Views {
             var selected = this.state.selectedApp;
             if (selected == null) {
                 this.stopLogFollower();
-                this.stopReadinessWait();
+                this.readinessWait.stop();
                 this.followedApp = "";
                 this.appLog = "";
                 this.set_visible(false);
@@ -268,79 +265,11 @@ namespace Views {
          */
         private void syncReadinessWait (Logic.ComposeApp app) {
             bool actionTouches = this.state.actionInProgress && this.progressApplies(app);
-            bool waiting = app.running && !actionTouches
-                && this.state.readinessFor(app.name) == Logic.State.READINESS_CHECKING;
-            if (!waiting) {
-                bool wasWaiting = this.readinessWaitSource != 0
-                    && this.readinessWaitApp == app.name
-                    && app.running
-                    && !actionTouches;
-                if (wasWaiting) {
-                    this.finishReadinessWait(app);
-                }
-                this.stopReadinessWait();
-                return;
-            }
-            if (this.readinessWaitApp == app.name && this.readinessWaitSource != 0) {
-                return;
-            }
-            this.stopReadinessWait();
-            this.readinessWaitApp = app.name;
-            this.readinessWaitStart = GLib.get_monotonic_time();
-            uint generation = ++this.readinessWaitGeneration;
-            this.readinessWaitSource = GLib.Timeout.add(READINESS_WAIT_INTERVAL_MS, () => {
-                return this.onReadinessWaitTick(generation);
+            this.readinessWait.sync(app, actionTouches, (line) => {
+                this.appendToAppLog(line);
+            }, () => {
+                this.renderProgressLog();
             });
-        }
-
-        /*
-         * Closes a finished readiness wait with its outcome, so the log
-         * does not end on the last "waiting" tick.
-         */
-        private void finishReadinessWait (Logic.ComposeApp app) {
-            int elapsed = (int) ((GLib.get_monotonic_time() - this.readinessWaitStart) / 1000000);
-            string readiness = this.state.readinessFor(app.name);
-            string line;
-            if (readiness == Logic.State.READINESS_READY) {
-                line = "… %s became reachable (%d s)".printf(app.name, elapsed);
-            } else if (readiness == Logic.State.READINESS_PARTIAL) {
-                string detail = Logic.Engine.readinessDetailFor(app.name);
-                line = "… %s partly reachable (%d s)%s".printf(app.name, elapsed,
-                    detail != "" ? " — " + detail : "");
-            } else if (readiness == Logic.State.READINESS_UNREACHABLE) {
-                line = "… %s did not become reachable (%d s)".printf(app.name, elapsed);
-            } else {
-                return;
-            }
-            this.appendToAppLog(line);
-            this.renderProgressLog();
-        }
-
-        private void stopReadinessWait () {
-            this.readinessWaitGeneration++;
-            if (this.readinessWaitSource != 0) {
-                GLib.Source.remove(this.readinessWaitSource);
-                this.readinessWaitSource = 0;
-            }
-            this.readinessWaitApp = "";
-        }
-
-        private bool onReadinessWaitTick (uint generation) {
-            if (generation != this.readinessWaitGeneration) {
-                return false;
-            }
-            var selected = this.state.selectedApp;
-            if (selected == null || selected.name != this.readinessWaitApp || !selected.running) {
-                this.readinessWaitSource = 0;
-                return false;
-            }
-            int elapsed = (int) ((GLib.get_monotonic_time() - this.readinessWaitStart) / 1000000);
-            string detail = Logic.Engine.readinessDetailFor(selected.name);
-            string suffix = detail != "" ? " — " + detail : "";
-            this.appendToAppLog("… waiting for %s to become reachable (%d s)%s".printf(
-                selected.name, elapsed, suffix));
-            this.renderProgressLog();
-            return true;
         }
 
         private void startLogFollower (Logic.ComposeApp app) {
@@ -383,7 +312,7 @@ namespace Views {
                 var text = new GLib.StringBuilder();
                 foreach (var job in jobs) {
                     var parts = job.split("\t", 2);
-                    string? logs = Logic.Engine.containerLogs(parts[1], 200);
+                    string? logs = Logic.EngineLogs.containerLogs(parts[1], 200);
                     if (logs == null || logs == "") {
                         continue;
                     }

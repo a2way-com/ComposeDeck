@@ -58,7 +58,7 @@ namespace Logic {
          * the views render, so views never probe ports themselves.
          */
         public static void startReadiness (string appName, ComposeApp app) {
-            Engine.beginReadiness(appName, app.services);
+            EngineReadiness.beginReadiness(appName, app.services);
         }
 
         /*

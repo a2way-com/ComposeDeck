@@ -37,7 +37,11 @@ namespace Logic {
 
         public bool save (string path, out string? error) {
             error = null;
-            this.sortEntries();
+            unowned GLib.List<EnvLine> current = this.lines;
+            GLib.List<EnvLine>? sortedLines = new EnvSorter(current).sorted();
+            if (sortedLines != null) {
+                this.lines = (owned) sortedLines;
+            }
 
             string text = this.toText();
             if (!FileUtil.writeText(path, text, out error)) {
@@ -126,7 +130,7 @@ namespace Logic {
          * Appends an entry preceded by comment lines, so a key taken
          * from .env.example carries the example's comment block with
          * it. The comments sit directly above the entry with no blank
-         * line between, matching how commentFor and sortEntries
+         * line between, matching how commentFor and EnvSorter
          * associate a block with its entry.
          */
         public EnvLine appendEntryWithComments (string key, string value, string[] commentRaws) {
@@ -248,145 +252,6 @@ namespace Logic {
                     this.lines.nth_data(start - 1).kind == EnvLineKind.COMMENT) {
                 start--;
             }
-        }
-
-        /*
-         * Sorts the entries alphabetically by key. Comment blocks move
-         * with their entries, a detached leading block stays on top as
-         * the file header, and lines after the last entry stay put.
-         */
-        public void sortEntries () {
-            int headerEnd = this.findHeaderEnd();
-            int blockCount = this.countEntryBlocks();
-            if (blockCount == 0) {
-                return;
-            }
-            int total = (int) this.lines.length();
-            EnvLine[] flat = this.snapshotLines(total);
-            int[] starts = new int[blockCount];
-            int[] ends = new int[blockCount];
-            string[] keys = new string[blockCount];
-            this.collectEntryBlocks(flat, total, headerEnd, starts, ends, keys);
-            int[] order = this.buildBlockOrder(keys, blockCount);
-            this.lines = this.rebuildSortedLines(flat, total, headerEnd, starts, ends, order, blockCount);
-        }
-
-        /*
-         * Finds where the file header ends: a leading comment block
-         * only counts as the header when a blank line separates it
-         * from the entries. Comments directly above the first entry
-         * belong to it, so sorting cannot strand them at the top.
-         */
-        private int findHeaderEnd () {
-            int headerEnd = 0;
-            while (headerEnd < this.lines.length() &&
-                    this.lines.nth_data(headerEnd).kind == EnvLineKind.COMMENT) {
-                headerEnd++;
-            }
-            if (headerEnd > 0 && headerEnd < this.lines.length() &&
-                this.lines.nth_data(headerEnd).kind == EnvLineKind.BLANK) {
-                return headerEnd + 1;
-            }
-            return 0;
-        }
-
-        /*
-         * Counts the entries; each one anchors a sortable block of
-         * the entry plus the comment lines travelling above it.
-         */
-        private int countEntryBlocks () {
-            int blockCount = 0;
-            foreach (var line in this.lines) {
-                if (line.kind == EnvLineKind.ENTRY) {
-                    blockCount++;
-                }
-            }
-            return blockCount;
-        }
-
-        /*
-         * Snapshots the document into a flat array once: GLib.List
-         * nth_data is O(n), so the scan below indexes the array
-         * instead of walking the list per lookup.
-         */
-        private EnvLine[] snapshotLines (int total) {
-            var flat = new EnvLine[total];
-            int fi = 0;
-            foreach (var line in this.lines) {
-                flat[fi++] = line;
-            }
-            return flat;
-        }
-
-        /*
-         * Records each entry block's line range and upper-cased key
-         * for the stable sort. Keys are upper-cased once here.
-         */
-        private void collectEntryBlocks (EnvLine[] flat, int total, int headerEnd, int[] starts, int[] ends,
-            string[] keys) {
-            int pendingStart = headerEnd;
-            int blockIndex = 0;
-            for (int i = 0; i < total; i++) {
-                if (flat[i].kind == EnvLineKind.ENTRY) {
-                    starts[blockIndex] = pendingStart;
-                    ends[blockIndex] = i + 1;
-                    keys[blockIndex] = flat[i].key.up();
-                    blockIndex++;
-                    pendingStart = i + 1;
-                }
-            }
-        }
-
-        /*
-         * Orders the block indexes alphabetically by key with an
-         * insertion sort; equal keys keep their file order.
-         */
-        private int[] buildBlockOrder (string[] keys, int blockCount) {
-            int[] order = new int[blockCount];
-            for (int i = 0; i < blockCount; i++) {
-                order[i] = i;
-            }
-            for (int i = 1; i < blockCount; i++) {
-                int current = order[i];
-                string currentKey = keys[current];
-                int j = i - 1;
-                while (j >= 0) {
-                    if (GLib.strcmp(keys[order[j]], currentKey) <= 0) {
-                        break;
-                    }
-                    order[j + 1] = order[j];
-                    j--;
-                }
-                order[j + 1] = current;
-            }
-            return order;
-        }
-
-        /*
-         * Rebuilds the document: header lines first, then the entry
-         * blocks in sorted order, then the trailing lines. A separator
-         * that travelled with a reordered block must not become a
-         * leading blank line.
-         */
-        private GLib.List<EnvLine> rebuildSortedLines (EnvLine[] flat, int total, int headerEnd, int[] starts,
-            int[] ends, int[] order, int blockCount) {
-            var sorted = new GLib.List<EnvLine>();
-            for (int i = 0; i < headerEnd; i++) {
-                sorted.append(flat[i]);
-            }
-            foreach (var currentBlock in order) {
-                for (int i = starts[currentBlock]; i < ends[currentBlock]; i++) {
-                    sorted.append(flat[i]);
-                }
-            }
-            for (int i = ends[blockCount - 1]; i < total; i++) {
-                sorted.append(flat[i]);
-            }
-            while (sorted.length() > 0 &&
-                    sorted.nth_data(0).kind == EnvLineKind.BLANK) {
-                sorted.remove(sorted.nth_data(0));
-            }
-            return sorted;
         }
 
         /*
@@ -528,132 +393,9 @@ namespace Logic {
                 return;
             }
             foreach (var rawLine in body.split("\n")) {
-                this.lines.append(parseLine(rawLine));
+                this.lines.append(EnvLineParser.parseLine(rawLine));
             }
             this.ensureTrailingBlankLine();
-        }
-
-        private static EnvLine parseLine (string rawLine) {
-            var line = new EnvLine();
-            line.raw = rawLine;
-            string trimmed = rawLine.strip();
-            var structural = classifyStructuralLine(rawLine, trimmed);
-            if (structural != null) {
-                line.kind = structural;
-                return line;
-            }
-            bool exported;
-            int equals = rawLine.index_of("=");
-            string? keyName = parseEntryKey(rawLine, equals, out exported);
-            if (keyName == null) {
-                line.kind = EnvLineKind.RAW;
-                return line;
-            }
-            line.kind = EnvLineKind.ENTRY;
-            line.key = keyName;
-            line.exported = exported;
-            decodeEntryValue(line, rawLine, equals);
-            return line;
-        }
-
-        /*
-         * Classifies lines without entries: blank lines, comments
-         * and lines without "=". Returns null for entry candidates.
-         */
-        private static EnvLineKind? classifyStructuralLine (string rawLine, string trimmed) {
-            if (trimmed == "") {
-                return EnvLineKind.BLANK;
-            }
-            if (trimmed.has_prefix("#")) {
-                return EnvLineKind.COMMENT;
-            }
-            if (rawLine.index_of("=") <= 0) {
-                return EnvLineKind.RAW;
-            }
-            return null;
-        }
-
-        /*
-         * Parses and validates the entry key, stripping an "export "
-         * prefix. Returns null when the key is not a valid name.
-         */
-        private static string? parseEntryKey (string rawLine, int equals, out bool exported) {
-            string name = rawLine.substring(0, equals).strip();
-            exported = false;
-            if (name.has_prefix("export ")) {
-                exported = true;
-                name = name.substring(7).strip();
-            }
-            if (!isValidKey(name)) {
-                return null;
-            }
-            return name;
-        }
-
-        /*
-         * Decodes the value part of an entry into its value, quote
-         * and trailing comment.
-         */
-        private static void decodeEntryValue (EnvLine line, string rawLine, int equals) {
-            string value;
-            char quote;
-            string inlineComment;
-            decodeValue(rawLine.substring(equals + 1), out value, out quote, out inlineComment);
-            line.value = value;
-            line.quote = quote;
-            line.inlineComment = inlineComment;
-        }
-
-        private static void decodeValue (string text, out string value,
-                                         out char quote, out string inlineComment) {
-            quote = (char) 0;
-            inlineComment = "";
-
-            int start = 0;
-            while (start < text.length &&
-                   (text[start] == ' ' || text[start] == '\t')) {
-                start++;
-            }
-            value = text.substring(start);
-
-            if (value.length >= 2) {
-                char first = value[0];
-                char last = value[value.length - 1];
-                if ((first == '"' || first == '\'') && last == first) {
-                    quote = first;
-                    string inner = value.substring(1, value.length - 2);
-                    if (first == '"') {
-                        var decoded = new GLib.StringBuilder();
-                        int i = 0;
-                        while (i < inner.length) {
-                            if (inner[i] == '\\' && i + 1 < inner.length) {
-                                char next = inner[i + 1];
-                                if (next == '"' || next == '\\') {
-                                    decoded.append_c(next);
-                                    i += 2;
-                                    continue;
-                                }
-                            }
-                            decoded.append_c(inner[i]);
-                            i++;
-                        }
-                        inner = decoded.str;
-                    }
-                    value = inner;
-                    return;
-                }
-            }
-
-            // An unquoted value ends where whitespace is followed by '#'.
-            for (int i = 0; i < value.length; i++) {
-                if (value[i] == '#' && i > 0 &&
-                    (value[i - 1] == ' ' || value[i - 1] == '\t')) {
-                    inlineComment = value.substring(i - 1);
-                    value = value.substring(0, i - 1);
-                    break;
-                }
-            }
-            value = value.strip();
         }
     }
 }

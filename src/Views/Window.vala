@@ -56,7 +56,7 @@ namespace Views {
             }
             this.state.windowWidth = width;
             this.state.windowHeight = height;
-            this.state.saveSettings();
+            Logic.SettingsStore.save(this.state);
             return false;
         }
 

@@ -57,7 +57,7 @@ namespace Logic {
                 } else if (line.has_prefix("Icon=")) {
                     icon = line.substring(5).strip();
                 } else if (line.has_prefix("Exec=")) {
-                    url = ShortcutStore.extractExecUrl(line);
+                    url = ShortcutContent.extractExecUrl(line);
                 } else if (line.has_prefix("X-ComposeDeck-OpenInOwnBrowser=")) {
                     int eq = line.index_of("=");
                     if (eq >= 0) {

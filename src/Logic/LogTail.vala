@@ -48,7 +48,7 @@ namespace Logic {
 
         private bool run () {
             string? sock;
-            var opened = Engine.openLogSocket(out sock);
+            var opened = EngineLogs.openLogSocket(out sock);
             if (opened == null) {
                 return false;
             }

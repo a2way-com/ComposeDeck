@@ -20,11 +20,11 @@ namespace Logic {
             }
             if (browser != null && browser.id != state.webAppBrowser) {
                 state.webAppBrowser = browser.id;
-                state.saveSettings();
+                SettingsStore.save(state);
                 ShortcutStore.rewriteAppShortcuts();
             } else if (browser == null && state.webAppBrowser != "") {
                 state.webAppBrowser = "";
-                state.saveSettings();
+                SettingsStore.save(state);
             }
 
             ComposeDeck.state.selectedApp = null;
@@ -38,7 +38,7 @@ namespace Logic {
          */
         public static void setContainerEngine (string engine) {
             ComposeDeck.state.containerEngine = engine;
-            ComposeDeck.state.saveSettings();
+            SettingsStore.save(ComposeDeck.state);
             Engine.setPreferredEngine(engine);
             Discovery.discoverApps();
         }
@@ -54,7 +54,7 @@ namespace Logic {
                 return;
             }
             ComposeDeck.state.shortNameFallback = normalized;
-            ComposeDeck.state.saveSettings();
+            SettingsStore.save(ComposeDeck.state);
             RegistryPolicy.setShortNameFallback(normalized);
         }
 
@@ -120,11 +120,11 @@ namespace Logic {
         }
 
         public static void removeOrphans (ComposeApp app) {
-            AppActions.removeOrphans(app);
+            OrphanActions.removeOrphans(app);
         }
 
         public static void allocateAppPorts (ComposeApp app) {
-            AppActions.allocateAppPorts(app);
+            PortActions.allocateAppPorts(app);
         }
 
         public static void startAllApps () {

@@ -22,7 +22,7 @@ namespace Logic {
         public void feed (uint8[] chunk, LineFunc onLine) {
             this.pending.append(chunk);
             if (!this.bodyStarted) {
-                int start = Engine.findBodyStart(this.pending.data);
+                int start = EngineLogs.findBodyStart(this.pending.data);
                 if (start < 0) {
                     return;
                 }

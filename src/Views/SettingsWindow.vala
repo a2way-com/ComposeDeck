@@ -26,8 +26,8 @@ namespace Views {
 
             this.appsEntry.set_text(this.state.appsDir);
             this.appsEntry.notify["text"].connect(() => {
-                this.state.updateAppsDir(this.appsEntry.text);
-                this.state.saveSettings();
+                Logic.SettingsStore.updateAppsDir(this.state, this.appsEntry.text);
+                Logic.SettingsStore.save(this.state);
                 Logic.ComposeDeck.discoverApps();
             });
             this.resetButton.clicked.connect(this.onResetClicked);
@@ -43,7 +43,7 @@ namespace Views {
         private void onResetClicked () {
             string home = GLib.Environment.get_home_dir();
             this.state.appsDir = home + "/Apps";
-            this.state.saveSettings();
+            Logic.SettingsStore.save(this.state);
             this.appsEntry.text = this.state.appsDir;
             Logic.ComposeDeck.discoverApps();
         }
@@ -66,7 +66,7 @@ namespace Views {
                 int index = (int) this.intervalRow.get_selected();
                 if (index >= 0 && index < this.intervalValues.length) {
                     this.state.refreshInterval = this.intervalValues[index];
-                    this.state.saveSettings();
+                    Logic.SettingsStore.save(this.state);
                 }
             });
         }
@@ -75,7 +75,7 @@ namespace Views {
             this.pinnedRow.set_active(this.state.pinnedFirst);
             this.pinnedRow.notify["active"].connect(() => {
                 this.state.pinnedFirst = this.pinnedRow.get_active();
-                this.state.saveSettings();
+                Logic.SettingsStore.save(this.state);
                 this.state.changed();
             });
         }
@@ -203,7 +203,7 @@ namespace Views {
                 Logic.ComposeDeck.setShortNameFallback(text);
             } else {
                 this.fallbackCustomRow.add_css_class("error");
-                this.state.saveSettings();
+                Logic.SettingsStore.save(this.state);
             }
         }
 
@@ -226,7 +226,7 @@ namespace Views {
         private void disableBrowserRow () {
             if (this.state.webAppBrowser != "") {
                 this.state.webAppBrowser = "";
-                this.state.saveSettings();
+                Logic.SettingsStore.save(this.state);
             }
             this.browserRow.set_sensitive(false);
             this.browserRow.set_subtitle("No app-mode browser found");
@@ -260,7 +260,7 @@ namespace Views {
                 return browserIndex;
             }
             this.state.webAppBrowser = browsers.nth_data(0).id;
-            this.state.saveSettings();
+            Logic.SettingsStore.save(this.state);
             Logic.ShortcutStore.rewriteAppShortcuts();
             return 0;
         }
@@ -273,7 +273,7 @@ namespace Views {
                 int selected = (int) this.browserRow.get_selected();
                 if (selected >= 0 && selected < (int) browsers.length()) {
                     this.state.webAppBrowser = browsers.nth_data(selected).id;
-                    this.state.saveSettings();
+                    Logic.SettingsStore.save(this.state);
                     Logic.ShortcutStore.rewriteAppShortcuts();
                 }
             });

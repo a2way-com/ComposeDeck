@@ -23,3 +23,6 @@ docker-compose
 
 # IDEs
 .idea
+
+# Vala language server project info (local, contains absolute paths)
+compile_commands.json

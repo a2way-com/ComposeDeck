@@ -24,10 +24,10 @@ namespace Logic {
         public string containerEngine = "auto";
         public string shortNameFallback = "docker.io";
         public string shortNameFallbackCustom = "";
-        public int refreshInterval = DEFAULT_REFRESH_INTERVAL;
+        public int refreshInterval = State.DEFAULT_REFRESH_INTERVAL;
         public bool pinnedFirst = true;
-        public int windowWidth = DEFAULT_WINDOW_WIDTH;
-        public int windowHeight = DEFAULT_WINDOW_HEIGHT;
+        public int windowWidth = State.DEFAULT_WINDOW_WIDTH;
+        public int windowHeight = State.DEFAULT_WINDOW_HEIGHT;
         public string webAppBrowser = "";
         public GLib.List<string> pinnedApps = new GLib.List<string>();
 
@@ -154,8 +154,8 @@ namespace Logic {
              * Keep the buffer bounded so a chatty compose run cannot
              * grow it without limit; keep the tail the user reads.
              */
-            if (this.actionLog.length > LOG_MAX_CHARS) {
-                int cut = this.actionLog.length - LOG_MAX_CHARS;
+            if (this.actionLog.length > State.LOG_MAX_CHARS) {
+                int cut = this.actionLog.length - State.LOG_MAX_CHARS;
                 int nl = this.actionLog.index_of("\n", cut);
                 if (nl >= 0) {
                     this.actionLog = this.actionLog.substring(nl + 1);

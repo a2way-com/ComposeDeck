@@ -20,15 +20,15 @@ namespace Logic {
             if (normalized != "" && !RegistryPolicy.isRegistryHost(normalized)) {
                 return;
             }
-            mutex.lock();
-            shortNameFallback = normalized;
-            mutex.unlock();
+            RegistryPolicy.mutex.lock();
+            RegistryPolicy.shortNameFallback = normalized;
+            RegistryPolicy.mutex.unlock();
         }
 
         public static string shortNameFallbackValue () {
-            mutex.lock();
-            string registry = shortNameFallback != null ? shortNameFallback : "docker.io";
-            mutex.unlock();
+            RegistryPolicy.mutex.lock();
+            string registry = RegistryPolicy.shortNameFallback != null ? RegistryPolicy.shortNameFallback : "docker.io";
+            RegistryPolicy.mutex.unlock();
             return registry;
         }
 

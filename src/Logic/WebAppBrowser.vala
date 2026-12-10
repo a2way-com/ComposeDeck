@@ -44,16 +44,16 @@ namespace Logic {
          * Flatpak browsers are included; GNOME Web uses --application-mode.
          */
         public static void invalidateDetection () {
-            hasProbe = false;
-            cachedBrowsers = new GLib.List<WebAppBrowser>();
+            WebAppBrowser.hasProbe = false;
+            WebAppBrowser.cachedBrowsers = new GLib.List<WebAppBrowser>();
         }
 
         public static GLib.List<WebAppBrowser> detect () {
             var result = new GLib.List<WebAppBrowser>();
 
-            if (!hasProbe) {
+            if (!WebAppBrowser.hasProbe) {
                 string probe = WebAppBrowser.probeHost();
-                hasProbe = true;
+                WebAppBrowser.hasProbe = true;
                 var seenNames = new GLib.HashTable<string, bool>(GLib.str_hash, GLib.str_equal);
                 foreach (var rawLine in probe.split("\n")) {
                     string line = rawLine.strip();
@@ -68,11 +68,11 @@ namespace Logic {
                         continue;
                     }
                     seenNames.insert(browser.name, true);
-                    cachedBrowsers.append(browser);
+                    WebAppBrowser.cachedBrowsers.append(browser);
                 }
             }
 
-            foreach (var browser in cachedBrowsers) {
+            foreach (var browser in WebAppBrowser.cachedBrowsers) {
                 result.append(browser);
             }
             return result;
@@ -149,13 +149,13 @@ namespace Logic {
         }
 
         private static GLib.HashTable<string, WebAppBrowser> detectionTable () {
-            if (browserTable != null) {
-                return browserTable;
+            if (WebAppBrowser.browserTable != null) {
+                return WebAppBrowser.browserTable;
             }
             var table = new GLib.HashTable<string, WebAppBrowser>(GLib.str_hash, GLib.str_equal);
             WebAppBrowser.insertBinBrowsers(table);
             WebAppBrowser.insertFlatpakBrowsers(table);
-            browserTable = table;
+            WebAppBrowser.browserTable = table;
             return table;
         }
 

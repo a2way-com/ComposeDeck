@@ -11,7 +11,7 @@ namespace Logic {
 
         private static string settingsPath () {
             string home = GLib.Environment.get_home_dir();
-            return home + "/" + SETTINGS_DIR + "/" + SETTINGS_FILE;
+            return home + "/" + SettingsStore.SETTINGS_DIR + "/" + SettingsStore.SETTINGS_FILE;
         }
 
         private static void ensureSettingsDir () {

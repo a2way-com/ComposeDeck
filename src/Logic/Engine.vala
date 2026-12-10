@@ -27,20 +27,20 @@ namespace Logic {
             if (engine != "podman" && engine != "docker") {
                 engine = "auto";
             }
-            engineMutex.lock();
-            string current = preferredEngine != null ? preferredEngine : "auto";
+            Engine.engineMutex.lock();
+            string current = Engine.preferredEngine != null ? Engine.preferredEngine : "auto";
             if (current != engine) {
-                preferredEngine = engine;
-                activeEngine = ContainerEngine.NONE;
-                activeSocket = null;
+                Engine.preferredEngine = engine;
+                Engine.activeEngine = ContainerEngine.NONE;
+                Engine.activeSocket = null;
             }
-            engineMutex.unlock();
+            Engine.engineMutex.unlock();
         }
 
         public static ContainerEngine activeEngineType () {
-            engineMutex.lock();
-            ContainerEngine engine = activeEngine;
-            engineMutex.unlock();
+            Engine.engineMutex.lock();
+            ContainerEngine engine = Engine.activeEngine;
+            Engine.engineMutex.unlock();
             return engine;
         }
 
@@ -57,9 +57,9 @@ namespace Logic {
          * the lock is held so another thread cannot clear it mid-request.
          */
         internal static string? activeSocketPath () {
-            engineMutex.lock();
-            string? sock = activeSocket;
-            engineMutex.unlock();
+            Engine.engineMutex.lock();
+            string? sock = Engine.activeSocket;
+            Engine.engineMutex.unlock();
             return sock;
         }
 
@@ -68,12 +68,12 @@ namespace Logic {
          * re-detects the engine instead of retrying a dead endpoint.
          */
         internal static void forgetSocket (string sock) {
-            engineMutex.lock();
-            if (activeSocket == sock) {
-                activeEngine = ContainerEngine.NONE;
-                activeSocket = null;
+            Engine.engineMutex.lock();
+            if (Engine.activeSocket == sock) {
+                Engine.activeEngine = ContainerEngine.NONE;
+                Engine.activeSocket = null;
             }
-            engineMutex.unlock();
+            Engine.engineMutex.unlock();
         }
 
         /*
@@ -138,7 +138,7 @@ namespace Logic {
             int status;
             string? body;
             if (!EngineTransport.fetchHttp(sock, "GET /_ping HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n",
-                CONNECT_TIMEOUT, out status, out body)) {
+                Engine.CONNECT_TIMEOUT, out status, out body)) {
                 return false;
             }
             return status == 200;
@@ -269,10 +269,10 @@ namespace Logic {
         private static bool probeEngine (ContainerEngine engine) {
             foreach (var sock in Engine.engineSockets(engine)) {
                 if (Engine.ping(sock)) {
-                    engineMutex.lock();
-                    activeEngine = engine;
-                    activeSocket = sock;
-                    engineMutex.unlock();
+                    Engine.engineMutex.lock();
+                    Engine.activeEngine = engine;
+                    Engine.activeSocket = sock;
+                    Engine.engineMutex.unlock();
                     GLib.debug("container engine: %s at %s", Engine.engineLabel(engine), sock);
                     return true;
                 }
@@ -300,10 +300,10 @@ namespace Logic {
                 return false;
             }
             ContainerEngine detected = Engine.engineForSocket(override);
-            engineMutex.lock();
-            activeEngine = detected;
-            activeSocket = override;
-            engineMutex.unlock();
+            Engine.engineMutex.lock();
+            Engine.activeEngine = detected;
+            Engine.activeSocket = override;
+            Engine.engineMutex.unlock();
             GLib.debug("container engine: %s at %s (override)", Engine.engineLabel(detected), override);
             return true;
         }
@@ -335,20 +335,20 @@ namespace Logic {
          * unit-start storm.
          */
         public static bool ensureService () {
-            detectionMutex.lock();
+            Engine.detectionMutex.lock();
 
-            engineMutex.lock();
-            string engine = preferredEngine != null ? preferredEngine : "auto";
-            engineMutex.unlock();
+            Engine.engineMutex.lock();
+            string engine = Engine.preferredEngine != null ? Engine.preferredEngine : "auto";
+            Engine.engineMutex.unlock();
 
             if (Engine.detectEngine(engine)) {
-                detectionMutex.unlock();
+                Engine.detectionMutex.unlock();
                 return true;
             }
 
             Engine.resetEngineState();
             Engine.restartEngineSocket(engine);
-            detectionMutex.unlock();
+            Engine.detectionMutex.unlock();
             return false;
         }
 
@@ -358,10 +358,10 @@ namespace Logic {
          * keep using the cached one.
          */
         private static void resetEngineState () {
-            engineMutex.lock();
-            activeEngine = ContainerEngine.NONE;
-            activeSocket = null;
-            engineMutex.unlock();
+            Engine.engineMutex.lock();
+            Engine.activeEngine = ContainerEngine.NONE;
+            Engine.activeSocket = null;
+            Engine.engineMutex.unlock();
         }
 
         /*
@@ -372,8 +372,8 @@ namespace Logic {
          */
         private static void restartEngineSocket (string engine) {
             int64 now = GLib.get_monotonic_time();
-            if (now - lastActivation > 30 * 1000 * 1000) {
-                lastActivation = now;
+            if (now - Engine.lastActivation > 30 * 1000 * 1000) {
+                Engine.lastActivation = now;
                 GLib.debug("container engine not reachable, restarting its socket");
                 Engine.startService(engine);
             }
@@ -418,7 +418,7 @@ namespace Logic {
         private static bool fetchContainerList (string sock, out int httpStatus, out string? body) {
             if (!EngineTransport.fetchHttp(sock,
                 "GET /containers/json?all=true HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n",
-                LIST_TIMEOUT, out httpStatus, out body)) {
+                Engine.LIST_TIMEOUT, out httpStatus, out body)) {
                 Engine.forgetSocket(sock);
                 return false;
             }

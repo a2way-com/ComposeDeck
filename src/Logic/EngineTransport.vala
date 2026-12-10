@@ -69,7 +69,7 @@ namespace Logic {
          * response for an empty container list.
          */
         internal static bool readAll (GLib.Socket socket, GLib.ByteArray response) {
-            var buf = new uint8[READ_CHUNK];
+            var buf = new uint8[EngineTransport.READ_CHUNK];
             try {
                 ssize_t received;
                 while ((received = socket.receive(buf, null)) > 0) {

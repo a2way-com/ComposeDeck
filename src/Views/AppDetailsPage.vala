@@ -363,10 +363,10 @@ namespace Views {
             } else {
                 this.appLog += "\n" + line;
             }
-            if (this.appLog.length <= APP_LOG_MAX_CHARS) {
+            if (this.appLog.length <= AppDetailsPage.APP_LOG_MAX_CHARS) {
                 return;
             }
-            int cut = this.appLog.length - APP_LOG_MAX_CHARS;
+            int cut = this.appLog.length - AppDetailsPage.APP_LOG_MAX_CHARS;
             int newline = this.appLog.index_of("\n", cut);
             this.appLog = newline >= 0 ? this.appLog.substring(newline + 1) : this.appLog.substring(cut);
         }

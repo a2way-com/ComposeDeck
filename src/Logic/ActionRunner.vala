@@ -39,7 +39,7 @@ namespace Logic {
             Application.getState().actionTitle = title;
             Application.getState().actionApp = appLabel;
             Application.getState().actionLog = "";
-            lastPushedLine = "";
+            ActionRunner.lastPushedLine = "";
             Application.getState().actionStatus = ActionRunner.statusLabelFor(title);
             Application.getState().actionError = null;
             Application.getState().actionSuccess = null;
@@ -71,11 +71,11 @@ namespace Logic {
         public static void pushLog (string line) {
             string text = line;
             GLib.MainContext.default().invoke(() => {
-                heartbeatLastLineAt = GLib.get_monotonic_time();
-                if (text == lastPushedLine) {
+                ActionRunner.heartbeatLastLineAt = GLib.get_monotonic_time();
+                if (text == ActionRunner.lastPushedLine) {
                     return false;
                 }
-                lastPushedLine = text;
+                ActionRunner.lastPushedLine = text;
                 Application.getState().appendActionLog(text);
                 return false;
             });
@@ -119,8 +119,8 @@ namespace Logic {
                 }
 
                 int64 elapsedMs = (GLib.get_monotonic_time() - startedAt) / 1000;
-                if (elapsedMs < MIN_VISIBLE_MS) {
-                    GLib.Timeout.add((uint) (MIN_VISIBLE_MS - elapsedMs), () => {
+                if (elapsedMs < ActionRunner.MIN_VISIBLE_MS) {
+                    GLib.Timeout.add((uint) (ActionRunner.MIN_VISIBLE_MS - elapsedMs), () => {
                         Application.getState().actionInProgress = false;
                         Application.getState().changed();
                         return false;
@@ -155,34 +155,34 @@ namespace Logic {
          */
         private static void startHeartbeat () {
             ActionRunner.stopHeartbeat();
-            heartbeatStartedAt = GLib.get_monotonic_time();
-            heartbeatLastLineAt = heartbeatStartedAt;
-            heartbeatSource = GLib.Timeout.add(HEARTBEAT_INTERVAL_MS, ActionRunner.heartbeatTick);
+            ActionRunner.heartbeatStartedAt = GLib.get_monotonic_time();
+            ActionRunner.heartbeatLastLineAt = ActionRunner.heartbeatStartedAt;
+            ActionRunner.heartbeatSource = GLib.Timeout.add(ActionRunner.HEARTBEAT_INTERVAL_MS, ActionRunner.heartbeatTick);
         }
 
         private static void stopHeartbeat () {
-            if (heartbeatSource == 0) {
+            if (ActionRunner.heartbeatSource == 0) {
                 return;
             }
-            GLib.Source.remove(heartbeatSource);
-            heartbeatSource = 0;
+            GLib.Source.remove(ActionRunner.heartbeatSource);
+            ActionRunner.heartbeatSource = 0;
         }
 
         private static bool heartbeatTick () {
             var state = Application.getState();
             if (!state.actionInProgress) {
-                heartbeatSource = 0;
+                ActionRunner.heartbeatSource = 0;
                 return false;
             }
             int64 now = GLib.get_monotonic_time();
-            int elapsed = (int) ((now - heartbeatStartedAt) / 1000000);
-            int64 quietNeeded = elapsed >= HEARTBEAT_CALM_AFTER_S
-                ? HEARTBEAT_CALM_QUIET_US
-                : HEARTBEAT_QUIET_US;
-            if (now - heartbeatLastLineAt < quietNeeded) {
+            int elapsed = (int) ((now - ActionRunner.heartbeatStartedAt) / 1000000);
+            int64 quietNeeded = elapsed >= ActionRunner.HEARTBEAT_CALM_AFTER_S
+                ? ActionRunner.HEARTBEAT_CALM_QUIET_US
+                : ActionRunner.HEARTBEAT_QUIET_US;
+            if (now - ActionRunner.heartbeatLastLineAt < quietNeeded) {
                 return true;
             }
-            heartbeatLastLineAt = now;
+            ActionRunner.heartbeatLastLineAt = now;
             state.appendActionLog("… still working (%d s)".printf(elapsed));
             return true;
         }

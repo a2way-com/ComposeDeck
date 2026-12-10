@@ -25,7 +25,7 @@ namespace Logic {
                 }
             }
             int port = int.parse(text);
-            return (port > 0 && port <= PORT_MAX) ? port : 0;
+            return (port > 0 && port <= PortAllocator.PORT_MAX) ? port : 0;
         }
 
         /*
@@ -34,7 +34,7 @@ namespace Logic {
          * makes this try the container port first on a fresh install.
          */
         public static string findFreePort (int desired, GLib.HashTable<string, bool> taken) {
-            for (int port = desired; port <= PORT_MAX && port < desired + PORT_SCAN_RANGE; port++) {
+            for (int port = desired; port <= PortAllocator.PORT_MAX && port < desired + PortAllocator.PORT_SCAN_RANGE; port++) {
                 string text = port.to_string();
                 if (taken.contains(text)) {
                     continue;
@@ -53,7 +53,7 @@ namespace Logic {
          * on all interfaces, both of which answer loopback connects.
          */
         private static bool tcpPortOpen (uint port) {
-            if (port == 0 || port > PORT_MAX) {
+            if (port == 0 || port > PortAllocator.PORT_MAX) {
                 return false;
             }
             try {
@@ -83,7 +83,7 @@ namespace Logic {
             string? error;
             var document = EnvDocument.load(EnvDocument.envPath(app.path), out error);
             foreach (var line in document.entries()) {
-                if (line.key.has_prefix(PORT_PREFIX)) {
+                if (line.key.has_prefix(PortAllocator.PORT_PREFIX)) {
                     return true;
                 }
             }
@@ -104,7 +104,7 @@ namespace Logic {
                 string? loadError;
                 var otherEnv = EnvDocument.load(EnvDocument.envPath(other.path), out loadError);
                 foreach (var line in otherEnv.entries()) {
-                    if (line.key.has_prefix(PORT_PREFIX) && PortAllocator.parsePort(line.value) > 0) {
+                    if (line.key.has_prefix(PortAllocator.PORT_PREFIX) && PortAllocator.parsePort(line.value) > 0) {
                         taken.insert(line.value.strip(), true);
                     }
                 }
@@ -148,7 +148,7 @@ namespace Logic {
             var keys = new GLib.List<string>();
             var seen = new GLib.HashTable<string, bool>(GLib.str_hash, GLib.str_equal);
             foreach (var line in document.entries()) {
-                if (line.key.has_prefix(PORT_PREFIX) && !seen.contains(line.key)) {
+                if (line.key.has_prefix(PortAllocator.PORT_PREFIX) && !seen.contains(line.key)) {
                     seen.insert(line.key, true);
                     keys.append(line.key);
                 }

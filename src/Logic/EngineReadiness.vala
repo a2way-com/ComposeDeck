@@ -22,17 +22,17 @@ namespace Logic {
          * leaving the field at its C default (null).
          */
         private static GLib.HashTable<string, string> generations () {
-            if (generationStore == null) {
-                generationStore = new GLib.HashTable<string, string>(GLib.str_hash, GLib.str_equal);
+            if (EngineReadiness.generationStore == null) {
+                EngineReadiness.generationStore = new GLib.HashTable<string, string>(GLib.str_hash, GLib.str_equal);
             }
-            return generationStore;
+            return EngineReadiness.generationStore;
         }
 
         private static GLib.HashTable<string, string> details () {
-            if (detailStore == null) {
-                detailStore = new GLib.HashTable<string, string>(GLib.str_hash, GLib.str_equal);
+            if (EngineReadiness.detailStore == null) {
+                EngineReadiness.detailStore = new GLib.HashTable<string, string>(GLib.str_hash, GLib.str_equal);
             }
-            return detailStore;
+            return EngineReadiness.detailStore;
         }
 
         /*
@@ -59,16 +59,16 @@ namespace Logic {
          * until beginReadiness has run.
          */
         public static string readinessDetailFor (string appName) {
-            readinessMutex.lock();
+            EngineReadiness.readinessMutex.lock();
             string? detail = EngineReadiness.details().lookup(appName);
-            readinessMutex.unlock();
+            EngineReadiness.readinessMutex.unlock();
             return detail != null ? detail : "";
         }
 
         private static void setReadinessDetail (string appName, string detail) {
-            readinessMutex.lock();
+            EngineReadiness.readinessMutex.lock();
             EngineReadiness.details().insert(appName, detail.replace("\n", " "));
-            readinessMutex.unlock();
+            EngineReadiness.readinessMutex.unlock();
         }
 
         private static string collectReadinessPorts (GLib.List<AppService> services) {
@@ -94,27 +94,27 @@ namespace Logic {
         }
 
         private static uint nextReadinessGeneration (string appName) {
-            readinessMutex.lock();
+            EngineReadiness.readinessMutex.lock();
             string? text = EngineReadiness.generations().lookup(appName);
             uint current = text != null ? uint.parse(text) : 0;
             uint next = current + 1;
             EngineReadiness.generations().insert(appName, next.to_string());
-            readinessMutex.unlock();
+            EngineReadiness.readinessMutex.unlock();
             return next;
         }
 
         private static bool isCurrentReadiness (string appName, uint generation) {
-            readinessMutex.lock();
+            EngineReadiness.readinessMutex.lock();
             string? text = EngineReadiness.generations().lookup(appName);
             uint current = text != null ? uint.parse(text) : 0;
-            readinessMutex.unlock();
+            EngineReadiness.readinessMutex.unlock();
             return current == generation;
         }
 
         private static bool runReadiness (string appName, string ports, uint generation) {
             int64 startedAt = GLib.get_monotonic_time();
             bool anyOpen = false;
-            while ((GLib.get_monotonic_time() - startedAt) / 1000000 < READINESS_TIMEOUT_SECONDS) {
+            while ((GLib.get_monotonic_time() - startedAt) / 1000000 < EngineReadiness.READINESS_TIMEOUT_SECONDS) {
                 if (!EngineReadiness.isCurrentReadiness(appName, generation)) {
                     return false;
                 }
@@ -122,7 +122,7 @@ namespace Logic {
                     EngineReadiness.publishReadiness(appName, State.READINESS_READY);
                     return false;
                 }
-                GLib.Thread.usleep(READINESS_POLL_SECONDS * 1000 * 1000);
+                GLib.Thread.usleep(EngineReadiness.READINESS_POLL_SECONDS * 1000 * 1000);
             }
             if (EngineReadiness.isCurrentReadiness(appName, generation)) {
                 EngineReadiness.publishReadiness(appName, anyOpen

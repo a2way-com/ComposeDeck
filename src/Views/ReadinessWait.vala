@@ -46,7 +46,7 @@ namespace Views {
             this.appName = app.name;
             this.startedAt = GLib.get_monotonic_time();
             uint gen = ++this.generation;
-            this.source = GLib.Timeout.add(INTERVAL_MS, () => {
+            this.source = GLib.Timeout.add(ReadinessWait.INTERVAL_MS, () => {
                 return this.tick(gen, append, render);
             });
         }

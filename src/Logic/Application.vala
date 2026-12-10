@@ -10,7 +10,7 @@ namespace Logic {
         }
 
         protected override void activate () {
-            instance = this;
+            Application.instance = this;
             if (this.window == null) {
                 this.state = new State();
                 this.window = new Views.Window(this);
@@ -20,10 +20,10 @@ namespace Logic {
         }
 
         public static State getState () {
-            if (instance == null || instance.state == null) {
+            if (Application.instance == null || Application.instance.state == null) {
                 GLib.error("Application state is not initialized");
             }
-            return instance.state;
+            return Application.instance.state;
         }
     }
 }

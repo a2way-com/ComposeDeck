@@ -141,8 +141,8 @@ namespace Logic {
                 text.append(kept.nth_data(i));
             }
             string detail = text.str.strip();
-            if (detail.length > DETAIL_SNIPPET_MAX) {
-                detail = detail.substring(0, DETAIL_SNIPPET_MAX) + "…";
+            if (detail.length > ComposeProcess.DETAIL_SNIPPET_MAX) {
+                detail = detail.substring(0, ComposeProcess.DETAIL_SNIPPET_MAX) + "…";
             }
             return detail;
         }

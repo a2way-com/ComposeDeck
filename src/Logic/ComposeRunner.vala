@@ -74,10 +74,10 @@ namespace Logic {
          * log, without the flatpak-spawn wrapper noise.
          */
         public static string displayComposeCommand (string cli, string subcommand, bool forceRecreate, bool build) {
-            if (subcommand == OP_WIPE) {
+            if (subcommand == ComposeRunner.OP_WIPE) {
                 return "%s compose down --remove-orphans --volumes --rmi all".printf(cli);
             }
-            if (subcommand == OP_DOWN) {
+            if (subcommand == ComposeRunner.OP_DOWN) {
                 return "%s compose down --remove-orphans".printf(cli);
             }
             if (build) {
@@ -217,7 +217,7 @@ namespace Logic {
 
         public static bool composeUp (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            return ComposeRunner.runComposeCommand(path, OP_UP, false, false, out detail, onLine);
+            return ComposeRunner.runComposeCommand(path, ComposeRunner.OP_UP, false, false, out detail, onLine);
         }
 
         /*
@@ -227,7 +227,7 @@ namespace Logic {
          */
         public static bool composeRecreate (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            return ComposeRunner.runComposeCommand(path, OP_UP, true, false, out detail, onLine);
+            return ComposeRunner.runComposeCommand(path, ComposeRunner.OP_UP, true, false, out detail, onLine);
         }
 
         /*
@@ -236,7 +236,7 @@ namespace Logic {
          */
         public static bool composeRebuild (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            return ComposeRunner.runComposeCommand(path, OP_UP, true, true, out detail, onLine);
+            return ComposeRunner.runComposeCommand(path, ComposeRunner.OP_UP, true, true, out detail, onLine);
         }
 
         /*
@@ -245,7 +245,7 @@ namespace Logic {
          */
         public static bool composeDown (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            return ComposeRunner.runComposeCommand(path, OP_DOWN, false, false, out detail, onLine);
+            return ComposeRunner.runComposeCommand(path, ComposeRunner.OP_DOWN, false, false, out detail, onLine);
         }
 
         /*
@@ -256,7 +256,7 @@ namespace Logic {
          */
         public static bool composeWipe (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            return ComposeRunner.runComposeCommand(path, OP_WIPE, false, false, out detail, onLine);
+            return ComposeRunner.runComposeCommand(path, ComposeRunner.OP_WIPE, false, false, out detail, onLine);
         }
 
         /*
@@ -265,7 +265,7 @@ namespace Logic {
          */
         public static bool composeTeardown (string path, out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            if (!ComposeRunner.runComposeCommand(path, OP_DOWN, false, false, out detail, onLine)) {
+            if (!ComposeRunner.runComposeCommand(path, ComposeRunner.OP_DOWN, false, false, out detail, onLine)) {
                 return false;
             }
             if (onLine != null) {

@@ -13,15 +13,15 @@ namespace Logic {
 
         public static string dotColorForCounts (int serviceCount, int runningCount) {
             if (serviceCount == 0) {
-                return NEVER;
+                return AppStatus.NEVER;
             }
             if (runningCount == serviceCount) {
-                return RUNNING;
+                return AppStatus.RUNNING;
             }
             if (runningCount > 0) {
-                return PARTIAL;
+                return AppStatus.PARTIAL;
             }
-            return STOPPED;
+            return AppStatus.STOPPED;
         }
 
         public static string labelForCounts (int serviceCount, int runningCount) {
@@ -64,12 +64,12 @@ namespace Logic {
 
         public static string dotColorForApp (ComposeApp app, string actionLabel, string readiness) {
             if (actionLabel != "") {
-                return PARTIAL;
+                return AppStatus.PARTIAL;
             }
             if (app.running && (readiness == State.READINESS_CHECKING
                 || readiness == State.READINESS_UNREACHABLE
                 || readiness == State.READINESS_PARTIAL)) {
-                return PARTIAL;
+                return AppStatus.PARTIAL;
             }
             return AppStatus.dotColorForCounts(app.serviceCount, app.runningCount);
         }
@@ -80,13 +80,13 @@ namespace Logic {
          */
         public static string dotColorForService (AppService service, string readiness) {
             if (!service.running) {
-                return service.statusText == "Not created" ? NEVER : STOPPED;
+                return service.statusText == "Not created" ? AppStatus.NEVER : AppStatus.STOPPED;
             }
             if (readiness == State.READINESS_CHECKING || readiness == State.READINESS_UNREACHABLE
                 || readiness == State.READINESS_PARTIAL) {
-                return PARTIAL;
+                return AppStatus.PARTIAL;
             }
-            return RUNNING;
+            return AppStatus.RUNNING;
         }
 
         public static int rankForCounts (int serviceCount, int runningCount) {

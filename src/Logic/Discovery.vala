@@ -17,8 +17,8 @@ namespace Logic {
         public static void startPolling () {
             GLib.Timeout.add_seconds(1, () => {
                 int64 now = GLib.get_monotonic_time() / 1000 / 1000;
-                if (now - lastPoll >= Application.getState().refreshInterval) {
-                    lastPoll = now;
+                if (now - Discovery.lastPoll >= Application.getState().refreshInterval) {
+                    Discovery.lastPoll = now;
                     Discovery.discoverApps();
                 }
                 return true;
@@ -169,15 +169,15 @@ namespace Logic {
          * refresh instead of piling up.
          */
         public static void discoverApps () {
-            lastPoll = GLib.get_monotonic_time() / 1000 / 1000;
-            refreshMutex.lock();
-            if (refreshInProgress) {
-                refreshQueued = true;
-                refreshMutex.unlock();
+            Discovery.lastPoll = GLib.get_monotonic_time() / 1000 / 1000;
+            Discovery.refreshMutex.lock();
+            if (Discovery.refreshInProgress) {
+                Discovery.refreshQueued = true;
+                Discovery.refreshMutex.unlock();
                 return;
             }
-            refreshInProgress = true;
-            refreshMutex.unlock();
+            Discovery.refreshInProgress = true;
+            Discovery.refreshMutex.unlock();
 
             ActionRunner.runDetached(() => {
                 return Discovery.discoverAppsInBackground();
@@ -199,13 +199,13 @@ namespace Logic {
                 Discovery.applyApps((owned) apps, failedPaths, reachable);
                 Application.getState().changed();
 
-                refreshMutex.lock();
-                if (refreshQueued) {
-                    refreshQueued = false;
+                Discovery.refreshMutex.lock();
+                if (Discovery.refreshQueued) {
+                    Discovery.refreshQueued = false;
                     scheduleAgain = true;
                 }
-                refreshInProgress = false;
-                refreshMutex.unlock();
+                Discovery.refreshInProgress = false;
+                Discovery.refreshMutex.unlock();
 
                 if (scheduleAgain) {
                     Discovery.discoverApps();

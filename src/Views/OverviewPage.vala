@@ -136,7 +136,7 @@ namespace Views {
                 return 1;
             }
             int width = this.flowBox.get_width();
-            int columns = width / (CARD_WIDTH + CARD_GAP);
+            int columns = width / (OverviewPage.CARD_WIDTH + OverviewPage.CARD_GAP);
             if (columns < 1) {
                 columns = 1;
             }

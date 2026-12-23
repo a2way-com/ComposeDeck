@@ -6,8 +6,8 @@
 #
 # Refresh the rootfs by changing ROOTFS_URL and ROOTFS_SHA256 together.
 
-ARG ROOTFS_URL=https://images.linuxcontainers.org/images/debian/trixie/amd64/default/20261118_05%3A24/rootfs.tar.xz
-ARG ROOTFS_SHA256=93f62a2e324d1a7e8514a12738f48d1461fdf6bf07ff244846648ada5b1a783a
+ARG ROOTFS_URL=https://images.linuxcontainers.org/images/debian/trixie/amd64/default/20261218_05%3A24/rootfs.tar.xz
+ARG ROOTFS_SHA256=f4c97680b1535420e0af2fb0d50124344af699f7e09e271f28e47735f3e90e14
 
 FROM debian:trixie
 

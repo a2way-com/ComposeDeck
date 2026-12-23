@@ -63,15 +63,23 @@ namespace Logic {
          * nameless lines.
          */
         private static void appendServiceName (string trimmed, ref GLib.List<string> names) {
+            string? name = ComposeYaml.keyOf(trimmed);
+            if (name != null) {
+                names.append(name);
+            }
+        }
+
+        /*
+         * The key before the first colon of a trimmed YAML line, or
+         * null when the line has no key.
+         */
+        private static string? keyOf (string trimmed) {
             int colon = trimmed.index_of(":");
             if (colon <= 0) {
-                return;
+                return null;
             }
-            string name = trimmed.substring(0, colon).strip();
-            if (name == "") {
-                return;
-            }
-            names.append(name);
+            string key = trimmed.substring(0, colon).strip();
+            return key == "" ? null : key;
         }
 
         /*
@@ -112,23 +120,123 @@ namespace Logic {
         }
 
         /*
+         * The effective userns_mode per service across the app's compose
+         * files, in merge order so a later file wins. Services without an
+         * explicit userns_mode are absent.
+         */
+        public static GLib.HashTable<string, string> scanUserNsModes (string path) {
+            var modes = new GLib.HashTable<string, string>(GLib.str_hash, GLib.str_equal);
+            string? filePath = ComposeFiles.composeFilePath(path);
+            if (filePath == null) {
+                return modes;
+            }
+            foreach (var file in ComposeFiles.composeModelFiles(path, filePath)) {
+                string? modelText = FileUtil.readText(file);
+                if (modelText != null) {
+                    ComposeYaml.scanFileUserNsModes(modelText, modes);
+                }
+            }
+            return modes;
+        }
+
+        /*
+         * Scans one compose file's services for userns_mode keys and
+         * records the last value per service. Indentation decides
+         * structure, as in the service-name scan.
+         */
+        private static void scanFileUserNsModes (string modelText, GLib.HashTable<string, string> modes) {
+            bool inServices = false;
+            int serviceIndent = -1;
+            string? service = null;
+            foreach (var line in modelText.split("\n")) {
+                string trimmed = line.strip();
+                if (trimmed == "" || trimmed.has_prefix("#")) {
+                    continue;
+                }
+                int indent = ComposeYaml.measureIndent(line);
+                if (!inServices) {
+                    if (line.has_prefix("services:")) {
+                        inServices = true;
+                    }
+                    continue;
+                }
+                if (indent == 0) {
+                    break;
+                }
+                if (serviceIndent < 0) {
+                    serviceIndent = indent;
+                }
+                if (indent == serviceIndent) {
+                    service = ComposeYaml.keyOf(trimmed);
+                    continue;
+                }
+                if (service == null) {
+                    continue;
+                }
+                string? mode = ComposeYaml.usernsModeOf(trimmed);
+                if (mode == null) {
+                    continue;
+                }
+                if (mode == "") {
+                    modes.remove(service);
+                } else {
+                    modes.replace(service, mode);
+                }
+            }
+        }
+
+        /*
+         * The value of one userns_mode line, unquoted and without a
+         * trailing comment. Null when the line is not a userns_mode key;
+         * empty when the key carries no value, which clears an earlier
+         * file's setting.
+         */
+        private static string? usernsModeOf (string trimmed) {
+            string prefix = "userns_mode:";
+            if (!trimmed.has_prefix(prefix)) {
+                return null;
+            }
+            string value = trimmed.substring(prefix.length).strip();
+            int comment = value.index_of(" #");
+            if (comment >= 0) {
+                value = value.substring(0, comment).strip();
+            }
+            if (value.length >= 2) {
+                string first = value.substring(0, 1);
+                string last = value.substring(value.length - 1, 1);
+                if ((first == "\"" && last == "\"") || (first == "'" && last == "'")) {
+                    value = value.substring(1, value.length - 2);
+                }
+            }
+            return value;
+        }
+
+        /*
          * A Podman-only override document passed on stdin (-f -) so the
          * shared compose file stays free of engine-specific keys. Carries
-         * keep-id for every declared service so bind-mounted project files
-         * stay owned by the invoking user. Null when no services could be
-         * scanned; Docker never sees it.
+         * keep-id for every declared service that does not set its own
+         * userns_mode, so bind-mounted project files stay owned by the
+         * invoking user without clobbering a service's mapping (such as
+         * keep-id:uid=10000,gid=10000). Null when no service needs it;
+         * Docker never sees it.
          */
         public static string? composeOverrideStdin (string path) {
             var names = ComposeYaml.scanServiceNames(path);
             if (names.length() == 0) {
                 return null;
             }
+            var declaredModes = ComposeYaml.scanUserNsModes(path);
             var text = new GLib.StringBuilder("services:\n");
+            int added = 0;
             foreach (var name in names) {
+                if (declaredModes.contains(name)) {
+                    continue;
+                }
                 text.append("  %s:\n".printf(name));
                 text.append("    userns_mode: keep-id\n");
+                added++;
             }
-            return text.str;
+            return added == 0 ? null : text.str;
         }
     }
 }

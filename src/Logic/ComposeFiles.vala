@@ -1,8 +1,8 @@
 namespace Logic {
     /*
      * ComposeFiles — finding an app's compose files: the main file,
-     * its case-insensitive variants, the project name, and the model
-     * files merged through top-level includes.
+     * its override, their case-insensitive variants, the project
+     * name, and the model files merged through top-level includes.
      */
     public class ComposeFiles {
         /*
@@ -21,6 +21,45 @@ namespace Logic {
                 }
             }
             return ComposeFiles.composeFilePathCaseInsensitive(path, composeNames);
+        }
+
+        /*
+         * The override file that merges over the main compose file, or
+         * null when the folder has none. Mirrors compose's default
+         * discovery order: compose.override.yml, compose.override.yaml,
+         * docker-compose.override.yml, docker-compose.override.yaml.
+         */
+        public static string? composeOverridePath (string path) {
+            string[] overrideNames = {
+                "compose.override.yml", "compose.override.yaml",
+                "docker-compose.override.yml", "docker-compose.override.yaml"
+            };
+            foreach (var overrideName in overrideNames) {
+                string candidate = path + "/" + overrideName;
+                if (GLib.File.new_for_path(candidate).query_exists()) {
+                    return candidate;
+                }
+            }
+            return ComposeFiles.composeFilePathCaseInsensitive(path, overrideNames);
+        }
+
+        /*
+         * Every compose file for an app folder in merge order: the main
+         * file followed by its override. Empty when the folder has no
+         * compose file.
+         */
+        public static GLib.List<string> composeFilePaths (string path) {
+            var files = new GLib.List<string>();
+            string? mainFile = ComposeFiles.composeFilePath(path);
+            if (mainFile == null) {
+                return files;
+            }
+            files.append(mainFile);
+            string? overrideFile = ComposeFiles.composeOverridePath(path);
+            if (overrideFile != null) {
+                files.append(overrideFile);
+            }
+            return files;
         }
 
         /*
@@ -46,8 +85,9 @@ namespace Logic {
         }
 
         /*
-         * Reads the top-level "name:" from the compose file, falling back to
-         * the folder name. Podman and Docker label containers with this
+         * Reads the top-level "name:" from the compose files (the
+         * override wins, as in compose's merge), falling back to the
+         * folder name. Podman and Docker label containers with this
          * project name.
          */
         public static string composeProjectName (string path) {
@@ -56,15 +96,30 @@ namespace Logic {
             if (filePath == null) {
                 return fallback;
             }
-            string? projText = FileUtil.readText(filePath);
-            if (projText == null) {
-                return fallback;
+            string name = ComposeFiles.projectNameInFile(filePath);
+            string? overrideFile = ComposeFiles.composeOverridePath(path);
+            if (overrideFile != null) {
+                string overrideName = ComposeFiles.projectNameInFile(overrideFile);
+                if (overrideName != "") {
+                    name = overrideName;
+                }
             }
-            string name = ComposeFiles.scanTopLevelName(projText);
             if (name == "") {
                 return fallback;
             }
             return name;
+        }
+
+        /*
+         * Reads one compose file's top-level project name. Empty when
+         * the file is unreadable or sets no name.
+         */
+        private static string projectNameInFile (string filePath) {
+            string? projText = FileUtil.readText(filePath);
+            if (projText == null) {
+                return "";
+            }
+            return ComposeFiles.scanTopLevelName(projText);
         }
 
         /*
@@ -124,18 +179,30 @@ namespace Logic {
 
         /*
          * The files the engines merge into one model for this app: the
-         * main compose file plus everything its top-level `include:`
-         * names. Relative paths resolve against the app directory,
-         * matching compose itself.
+         * main compose file, its override, and everything their
+         * top-level `include:` names. Relative paths resolve against
+         * the app directory, matching compose itself.
          */
         public static GLib.List<string> composeModelFiles (string path, string filePath) {
             var files = new GLib.List<string>();
+            ComposeFiles.appendModelFile(ref files, path, filePath);
+            string? overrideFile = ComposeFiles.composeOverridePath(path);
+            if (overrideFile != null) {
+                ComposeFiles.appendModelFile(ref files, path, overrideFile);
+            }
+            return files;
+        }
+
+        /*
+         * Appends one compose file and the files its top-level
+         * `include:` names, in merge order.
+         */
+        private static void appendModelFile (ref GLib.List<string> files, string path, string filePath) {
             files.append(filePath);
             string? modelText = FileUtil.readText(filePath);
             if (modelText != null) {
                 ComposeFiles.collectIncludeFiles(modelText, path, ref files);
             }
-            return files;
         }
 
         /*

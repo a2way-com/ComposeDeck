@@ -10,6 +10,9 @@ containers from the compose file, rebuild images and recreate, or tear down and
 start from scratch. Each project's `.env` file can be viewed and edited from
 the app.
 
+A `compose.override.yaml` (or `.yml`) next to the main compose file is merged
+over it, so overrides apply to discovery and to every start, stop, and restart.
+
 ## Why this exists
 
 ComposeDeck exists to run container stacks as apps. A Compose stack is usually

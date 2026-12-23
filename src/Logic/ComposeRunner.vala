@@ -42,16 +42,15 @@ namespace Logic {
 
         /*
          * Copies a compose argv and appends an extra "-f <file>" right
-         * after the main "-f <compose file>" pair, so the override merges
-         * over the base file. "<file>" may be "-" to read the override
-         * document from stdin instead of the filesystem.
+         * after the last "-f <compose file>" pair, so the override merges
+         * over every file given before it. "<file>" may be "-" to read
+         * the override document from stdin instead of the filesystem.
          */
         public static string[] withExtraFile (string[] argv, string extra) {
             int at = -1;
             for (int i = 0; i + 1 < argv.length; i++) {
                 if (argv[i] == "-f") {
                     at = i + 2;
-                    break;
                 }
             }
             if (at < 0) {
@@ -90,12 +89,17 @@ namespace Logic {
         }
 
         /*
-         * One compose argv with the flatpak-spawn wrapper. The tail
-         * holds the real compose verb and flags; primary and fallback
-         * differ only in the binary name.
+         * One compose argv with the flatpak-spawn wrapper. Every compose
+         * file gets its own -f, in merge order; the tail holds the real
+         * compose verb and flags. primary and fallback differ only in
+         * the binary name.
          */
-        public static string[] composeArgv (string cliName, string directoryArg, string filePath, string[] tail) {
-            var argv = new string[] { "flatpak-spawn", "--host", directoryArg, cliName, "compose", "-f", filePath };
+        public static string[] composeArgv (string cliName, string directoryArg, GLib.List<string> filePaths, string[] tail) {
+            var argv = new string[] { "flatpak-spawn", "--host", directoryArg, cliName, "compose" };
+            foreach (var filePath in filePaths) {
+                argv += "-f";
+                argv += filePath;
+            }
             foreach (var arg in tail) {
                 argv += arg;
             }
@@ -105,8 +109,8 @@ namespace Logic {
         public static bool runComposeCommand (string path, string subcommand, bool forceRecreate, bool build,
             out string? detail, LogLineFunc? onLine = null) {
             detail = null;
-            string? filePath = ComposeRunner.resolveComposeFile(path, onLine);
-            if (filePath == null) {
+            GLib.List<string> filePaths = ComposeRunner.resolveComposeFiles(path, onLine);
+            if (filePaths.length() == 0) {
                 return false;
             }
             string cli;
@@ -116,7 +120,7 @@ namespace Logic {
             }
             string[] primary;
             string[] fallback;
-            ComposeRunner.buildComposeArgvs(cli, fallbackCli, path, filePath, subcommand, forceRecreate, build, out primary,
+            ComposeRunner.buildComposeArgvs(cli, fallbackCli, path, filePaths, subcommand, forceRecreate, build, out primary,
                 out fallback);
             string? overrideStdin;
             ComposeFallback.applyPodmanScope(path, ref primary, ref fallback, out overrideStdin);
@@ -161,25 +165,25 @@ namespace Logic {
         }
 
         /*
-         * Resolves the compose file and a reachable engine, reporting
+         * Resolves the compose files and a reachable engine, reporting
          * the stop reason through the log when either is missing.
-         * Returns null when the command cannot run.
+         * Returns an empty list when the command cannot run.
          */
-        private static string? resolveComposeFile (string path, LogLineFunc? onLine) {
-            string? filePath = ComposeFiles.composeFilePath(path);
-            if (filePath == null) {
+        private static GLib.List<string> resolveComposeFiles (string path, LogLineFunc? onLine) {
+            GLib.List<string> filePaths = ComposeFiles.composeFilePaths(path);
+            if (filePaths.length() == 0) {
                 if (onLine != null) {
                     onLine("No compose file found.");
                 }
-                return null;
+                return filePaths;
             }
             if (!Engine.ensureService()) {
                 if (onLine != null) {
                     onLine("No container engine reachable.");
                 }
-                return null;
+                return new GLib.List<string>();
             }
-            return filePath;
+            return filePaths;
         }
 
         /*
@@ -205,14 +209,14 @@ namespace Logic {
 
         /*
          * Builds the primary and fallback compose argv from the tail
-         * for one action.
+         * for one action, passing every compose file in merge order.
          */
-        private static void buildComposeArgvs (string cli, string fallbackCli, string path, string filePath,
+        private static void buildComposeArgvs (string cli, string fallbackCli, string path, GLib.List<string> filePaths,
             string subcommand, bool forceRecreate, bool build, out string[] primary, out string[] fallback) {
             string directoryArg = "--directory=" + path;
             string[] tail = ComposeFallback.composeTail(subcommand, forceRecreate, build);
-            primary = ComposeRunner.composeArgv(cli, directoryArg, filePath, tail);
-            fallback = ComposeRunner.composeArgv(fallbackCli, directoryArg, filePath, tail);
+            primary = ComposeRunner.composeArgv(cli, directoryArg, filePaths, tail);
+            fallback = ComposeRunner.composeArgv(fallbackCli, directoryArg, filePaths, tail);
         }
 
         public static bool composeUp (string path, out string? detail, LogLineFunc? onLine = null) {

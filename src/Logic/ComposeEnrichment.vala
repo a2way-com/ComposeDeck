@@ -49,8 +49,10 @@ namespace Logic {
             if (filePath == null) {
                 return;
             }
+            string? overrideFile = ComposeFiles.composeOverridePath(appPath);
             foreach (var file in ComposeFiles.composeModelFiles(appPath, filePath)) {
-                ComposeEnrichment.parseComposeFileForEnrichment(file, env, byName, livePorts);
+                bool overrideWins = file == overrideFile;
+                ComposeEnrichment.parseComposeFileForEnrichment(file, env, byName, livePorts, overrideWins);
             }
         }
 
@@ -60,15 +62,16 @@ namespace Logic {
          * structure, quotes and ${VAR} are resolved, long-syntax ports
          * are collected across their indented continuation lines.
          * Services in livePorts already publish from the engine, so
-         * declared ports never mix with live ones.
+         * declared ports never mix with live ones. overrideWins lets
+         * an override file's image replace one from a base file.
          */
         public static void parseComposeFileForEnrichment (string file, GLib.HashTable<string, string> env,
-            GLib.HashTable<string, AppService> byName, GLib.HashTable<string, bool> livePorts) {
+            GLib.HashTable<string, AppService> byName, GLib.HashTable<string, bool> livePorts, bool overrideWins = false) {
             string? text = FileUtil.readText(file);
             if (text == null) {
                 return;
             }
-            var state = new EnrichmentState(env, byName, livePorts);
+            var state = new EnrichmentState(env, byName, livePorts, overrideWins);
             foreach (var line in text.split("\n")) {
                 if (!ComposeEnrichment.processEnrichmentLine(state, line)) {
                     break;
@@ -310,7 +313,8 @@ namespace Logic {
         }
 
         /*
-         * Records the service image the first time one is declared.
+         * Records the service image, replacing an earlier one when the
+         * file being read is an override.
          */
         private static void processImageProp (EnrichmentState state, string propValRaw) {
             var current = state.current;
@@ -318,7 +322,7 @@ namespace Logic {
                 return;
             }
             var target = state.byName.lookup(current);
-            if (target == null || target.image != "") {
+            if (target == null || (target.image != "" && !state.overrideWins)) {
                 return;
             }
             string parsed = ComposeScalar.parseComposeScalar(propValRaw, state.env);

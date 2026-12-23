@@ -10,6 +10,7 @@ namespace Logic {
         public GLib.HashTable<string, string> env;
         public GLib.HashTable<string, AppService> byName;
         public GLib.HashTable<string, bool> livePorts;
+        public bool overrideWins = false;
         public bool inServices = false;
         public int serviceIndent = -1;
         public string? current = null;
@@ -22,10 +23,11 @@ namespace Logic {
         public int pendingIndent = -1;
 
         public EnrichmentState (GLib.HashTable<string, string> env, GLib.HashTable<string, AppService> byName,
-            GLib.HashTable<string, bool> livePorts) {
+            GLib.HashTable<string, bool> livePorts, bool overrideWins = false) {
             this.env = env;
             this.byName = byName;
             this.livePorts = livePorts;
+            this.overrideWins = overrideWins;
         }
     }
 }
